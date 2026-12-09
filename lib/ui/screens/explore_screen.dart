@@ -34,13 +34,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
   int _generation = 0; // descarta respuestas de filtros anteriores
 
   bool get _hasFilters =>
-      _genero != 'false' || _fecha != 'false' || _letra != 'false' || _categoria != 'false';
+      _genero != 'false' ||
+      _fecha != 'false' ||
+      _letra != 'false' ||
+      _categoria != 'false';
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(() {
-      if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 400) _loadNext();
+      if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 400)
+        _loadNext();
     });
     _loadNext();
   }
@@ -81,7 +85,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
     if (gen != _generation) return;
     // Si la página no llena la pantalla, el scroll nunca se dispara.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scroll.hasClients && _scroll.position.maxScrollExtent <= 0) _loadNext();
+      if (mounted &&
+          _scroll.hasClients &&
+          _scroll.position.maxScrollExtent <= 0) _loadNext();
     });
   }
 
@@ -111,7 +117,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
       backgroundColor: AppColors.surface,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.sheet))),
+          borderRadius:
+              BorderRadius.vertical(top: Radius.circular(AppRadius.sheet))),
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,
         initialChildSize: 0.6,
@@ -121,21 +128,28 @@ class _ExploreScreenState extends State<ExploreScreen> {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(title,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.w800)),
             ),
             const Divider(height: 1),
             Expanded(
               child: ListView(
                 controller: controller,
                 children: [
-                  for (final o in [const FilterOption('false', 'Todos'), ...options])
+                  for (final o in [
+                    const FilterOption('false', 'Todos'),
+                    ...options
+                  ])
                     ListTile(
                       title: Text(o.label,
                           style: TextStyle(
                               fontWeight: FontWeight.w600,
-                              color: o.value == current ? AppColors.primary : null)),
+                              color: o.value == current
+                                  ? AppColors.primary
+                                  : null)),
                       trailing: o.value == current
-                          ? const Icon(Icons.check_rounded, color: AppColors.primary)
+                          ? const Icon(Icons.check_rounded,
+                              color: AppColors.primary)
                           : null,
                       onTap: () => Navigator.pop(ctx, o.value),
                     ),
@@ -154,11 +168,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
   String _label(String name, String value, _Options options) {
     if (value == 'false') return name;
     return options
-        .firstWhere((o) => o.value == value, orElse: () => FilterOption(value, value))
+        .firstWhere((o) => o.value == value,
+            orElse: () => FilterOption(value, value))
         .label;
   }
 
-  Widget _chip(String name, String value, _Options options, void Function(String) set) {
+  Widget _chip(
+      String name, String value, _Options options, void Function(String) set) {
     final active = value != 'false';
     return Padding(
       padding: const EdgeInsets.only(right: 8),
@@ -167,7 +183,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
         borderRadius: BorderRadius.circular(AppRadius.small),
         child: InkWell(
           borderRadius: BorderRadius.circular(AppRadius.small),
-          onTap: () => _pick(title: name, options: options, current: value, onSelected: set),
+          onTap: () => _pick(
+              title: name, options: options, current: value, onSelected: set),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             child: Row(
@@ -179,7 +196,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         color: active ? Colors.black : Colors.white)),
                 const SizedBox(width: 2),
                 Icon(Icons.arrow_drop_down_rounded,
-                    size: 20, color: active ? Colors.black : AppColors.textMuted),
+                    size: 20,
+                    color: active ? Colors.black : AppColors.textMuted),
               ],
             ),
           ),
@@ -221,7 +239,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 if (opts.letras.isNotEmpty)
                   _chip('Letra', _letra, opts.letras, (v) => _letra = v),
                 if (opts.categorias.isNotEmpty)
-                  _chip('Categoría', _categoria, opts.categorias, (v) => _categoria = v),
+                  _chip('Categoría', _categoria, opts.categorias,
+                      (v) => _categoria = v),
                 if (_hasFilters)
                   TextButton(
                     onPressed: () {
@@ -229,7 +248,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
                       _reset();
                     },
                     child: const Text('LIMPIAR',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w800)),
                   ),
               ],
             ),
@@ -259,8 +279,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           sliver: SliverGrid.builder(
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 190,
               childAspectRatio: 2 / 3,
               crossAxisSpacing: 10,
               mainAxisSpacing: 10,
@@ -273,8 +293,11 @@ class _ExploreScreenState extends State<ExploreScreen> {
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => DetailScreen(sourceId: _source.id, 
-                      nombre: _items[i].titulo, url: _items[i].url, imagen: _items[i].imagen),
+                  builder: (_) => DetailScreen(
+                      sourceId: _source.id,
+                      nombre: _items[i].titulo,
+                      url: _items[i].url,
+                      imagen: _items[i].imagen),
                 ),
               ),
             ),

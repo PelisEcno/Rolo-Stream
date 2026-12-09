@@ -19,6 +19,7 @@ import '../utils/episode_label.dart';
 import '../widgets/anime_card.dart';
 import '../widgets/debug_console.dart';
 import '../widgets/engine_video.dart';
+import '../widgets/frosted_panel.dart';
 import '../widgets/premium_player.dart';
 
 class PlayerScreen extends StatefulWidget {
@@ -51,6 +52,7 @@ const _mdkHosts = {'zilla', 'byse'};
 
 /// En Android todo se reproduce con ExoPlayer (Media3): `media_kit` falla en demasiados dispositivos.
 bool get _androidUsesExo => defaultTargetPlatform == TargetPlatform.android;
+bool get _linuxUsesFvp => defaultTargetPlatform == TargetPlatform.linux;
 
 class _PlayerScreenState extends State<PlayerScreen> {
   late final SourcePlugin _source =
@@ -63,15 +65,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
   VideoEngine? _alt;
   String? _altUrl;
   Map<String, String>? _altHeaders;
-  final _altActive = ValueNotifier<bool>(false);
+  final _altActive = ValueNotifier<bool>(_linuxUsesFvp);
 
   /// Posición del motor en uso.
   final _positions = StreamController<Duration>.broadcast();
 
   late final PlaybackWatchdog _watchdog = PlaybackWatchdog.withSource(
     position: _positions.stream,
-    shouldWatch: () =>
-        _altActive.value ? _engine.playing.value && !_engine.completed : _player.state.playing && !_player.state.completed,
+    shouldWatch: () => _altActive.value
+        ? _engine.playing.value && !_engine.completed
+        : _player.state.playing && !_player.state.completed,
     reopen: (at) async {
       if (_guard.shouldFallBackToStart()) {
         await _openFromStart();
@@ -81,7 +84,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         // Si se quedó clavado tras un salto, la posición ya está en el destino.
         final stuck = _engine.position > at ? _engine.position : at;
         final target = stuck > _resume ? stuck : _resume;
-        _log.add('[WARN] El video no avanza: se reabre en ${target.inSeconds}s');
+        _log.add(
+            '[WARN] El video no avanza: se reabre en ${target.inSeconds}s');
         _watchdog.resetPosition();
         await _engine.open(_altUrl!, start: target, headers: _altHeaders);
         return;
@@ -93,7 +97,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     },
     onGiveUp: () {
       if (!mounted) return;
-      _errorShownAt = _currentPosition; // el aviso se quita solo si el video vuelve a avanzar
+      _errorShownAt =
+          _currentPosition; // el aviso se quita solo si el video vuelve a avanzar
       setState(() => _playError = 'Se perdió la conexión con el servidor');
     },
   );
@@ -115,8 +120,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   VideoEngine get _engine {
     final existing = _alt;
     if (existing != null) return existing;
-    final VideoEngine engine =
-        _androidUsesExo ? ExoEngine(onLog: _log.add) : MdkEngine(onLog: _log.add);
+    final VideoEngine engine = _androidUsesExo
+        ? ExoEngine(onLog: _log.add)
+        : MdkEngine(onLog: _log.add);
     engine.positionStream.listen((p) {
       if (_altActive.value) _positions.add(p);
     });
@@ -124,9 +130,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return _alt = engine;
   }
 
-  Duration get _currentPosition => _altActive.value ? _engine.position : _player.state.position;
-  Duration get _currentDuration => _altActive.value ? _engine.duration : _player.state.duration;
-  bool get _isPlaying => _altActive.value ? _engine.playing.value : _player.state.playing;
+  Duration get _currentPosition =>
+      _altActive.value ? _engine.position : _player.state.position;
+  Duration get _currentDuration =>
+      _altActive.value ? _engine.duration : _player.state.duration;
+  bool get _isPlaying =>
+      _altActive.value ? _engine.playing.value : _player.state.playing;
 
   /// Número del episodio siguiente, si existe.
   final _nextNumero = ValueNotifier<int?>(null);
@@ -134,7 +143,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _findNextEpisode() async {
     try {
       final detail = await _source.getAnime(widget.slug);
-      final later = [for (final e in detail.episodios) if (e.numero > widget.numero) e.numero]..sort();
+      final later = [
+        for (final e in detail.episodios)
+          if (e.numero > widget.numero) e.numero
+      ]..sort();
       if (mounted && later.isNotEmpty) _nextNumero.value = later.first;
     } catch (_) {
       // Sin la lista de episodios simplemente no hay botón de "Siguiente".
@@ -172,22 +184,28 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
-    _player.stream.error.listen(_onPlayerError);
-    _player.stream.log.listen((l) {
-      // media_kit intenta fijar `osc`, que no existe en el libmpv móvil: es inofensivo.
-      if (l.prefix == 'media_kit' && l.text.contains('_setProperty(osc')) return;
-      if (l.prefix == 'ffmpeg' && DebugLog.isAv1ParserNoise(l.text)) {
-        if (_av1Errors++ == 0) {
-          _log.add('[WARN] Parser AV1: ${DebugLog.short(l.text, 120)} (se agrupan los siguientes)');
+    if (!_linuxUsesFvp) {
+      _player.stream.error.listen(_onPlayerError);
+      _player.stream.log.listen((l) {
+        // media_kit intenta fijar `osc`, que no existe en el libmpv móvil: es inofensivo.
+        if (l.prefix == 'media_kit' && l.text.contains('_setProperty(osc')) {
+          return;
         }
-        return;
-      }
-      final tag = l.level == 'error' || l.level == 'fatal' ? '[PLAYER]' : '[WARN]';
-      _log.add('$tag mpv ${l.prefix}: ${DebugLog.short(l.text, 220)}');
-    });
-    _player.stream.position.listen((p) {
-      if (!_altActive.value) _positions.add(p);
-    });
+        if (l.prefix == 'ffmpeg' && DebugLog.isAv1ParserNoise(l.text)) {
+          if (_av1Errors++ == 0) {
+            _log.add(
+                '[WARN] Parser AV1: ${DebugLog.short(l.text, 120)} (se agrupan los siguientes)');
+          }
+          return;
+        }
+        final tag =
+            l.level == 'error' || l.level == 'fatal' ? '[PLAYER]' : '[WARN]';
+        _log.add('$tag mpv ${l.prefix}: ${DebugLog.short(l.text, 220)}');
+      });
+      _player.stream.position.listen((p) {
+        if (!_altActive.value) _positions.add(p);
+      });
+    }
     // Si el video avanza después de un error, el error era transitorio: quitamos el aviso.
     _positions.stream.listen((pos) {
       final at = _errorShownAt;
@@ -201,14 +219,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
     });
     _positions.stream.listen(_verifyResume);
-    _progressTimer = Timer.periodic(const Duration(seconds: 5), (_) => _saveProgress());
+    _progressTimer =
+        Timer.periodic(const Duration(seconds: 5), (_) => _saveProgress());
     _load();
     _findNextEpisode();
   }
 
   Future<void> _openFromStart() async {
     final saved = _resume;
-    _log.add('[WARN] No arrancó en ${saved.inSeconds}s: se abre desde el inicio');
+    _log.add(
+        '[WARN] No arrancó en ${saved.inSeconds}s: se abre desde el inicio');
     _unreachedResume = saved;
     _resume = Duration.zero;
     _guard = ResumeGuard(Duration.zero);
@@ -216,7 +236,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(const SnackBar(
-            content: Text('Este servidor no pudo retomar donde ibas: empieza desde el inicio. '
+            content: Text(
+                'Este servidor no pudo retomar donde ibas: empieza desde el inicio. '
                 'Con otro servidor puedes retomarlo.')));
     }
     if (_altActive.value) {
@@ -250,12 +271,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     final jump = _guard.check(position, DateTime.now());
     if (jump != null) {
-      _log.add('[WARN] Arrancó en ${position.inSeconds}s en vez de ${jump.inSeconds}s: '
+      _log.add(
+          '[WARN] Arrancó en ${position.inSeconds}s en vez de ${jump.inSeconds}s: '
           'se salta (intento ${_guard.seeks})');
       _altActive.value ? _engine.seek(jump) : _player.seek(jump);
     } else if (_guard.gaveUp) {
       _guard.gaveUp = false;
-      _log.add('[WARN] Este servidor no permitió saltar a ${_guard.target.inSeconds}s');
+      _log.add(
+          '[WARN] Este servidor no permitió saltar a ${_guard.target.inSeconds}s');
     }
   }
 
@@ -297,7 +320,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _errorTimer = Timer(const Duration(seconds: 2), () {
       if (!mounted) return;
       final advanced = _player.state.playing &&
-          _player.state.position - posAtError > const Duration(milliseconds: 500);
+          _player.state.position - posAtError >
+              const Duration(milliseconds: 500);
       if (advanced) {
         _log.add('[WARN] Error transitorio, la reproducción continúa');
         return;
@@ -322,7 +346,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _altActive.dispose();
     _nextNumero.dispose();
     _positions.close();
-    _player.dispose();
+    if (!_linuxUsesFvp) {
+      _player.dispose();
+    }
     super.dispose();
   }
 
@@ -347,7 +373,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// El resto se envía tal cual (en minúsculas).
   String _mapServerNameToProxyHost(String serverName) {
     // Algunas fuentes anotan el idioma: "Voe (Latino)" → "voe".
-    final name = serverName.replaceFirst(RegExp(r'\s*\([^)]*\)\s*$'), '').trim().toLowerCase();
+    final name = serverName
+        .replaceFirst(RegExp(r'\s*\([^)]*\)\s*$'), '')
+        .trim()
+        .toLowerCase();
     switch (name) {
       // --- Latanime ---
       case 'dsvplay':
@@ -413,8 +442,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// `streamUrl` es el `mediaflow_proxy_url` del JSON, si lo trae: el manifiesto y los
   /// segmentos pasan por el proxy, que les pone los headers (los CDN que exigen
   /// cabeceras en cada segmento devuelven 403 si FFmpeg los pide directo).
-  Future<({String url, Map<String, String>? headers, String? streamUrl, String host})>
-      _getProxiedUrl(VideoServer server) async {
+  Future<
+      ({
+        String url,
+        Map<String, String>? headers,
+        String? streamUrl,
+        String host
+      })> _getProxiedUrl(VideoServer server) async {
     final direct = (
       url: server.url,
       headers: null as Map<String, String>?,
@@ -422,7 +456,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       host: _mapServerNameToProxyHost(server.nombre),
     );
     if (!await MediaFlowService.isRunning() && mounted) {
-      _log.add('[WARN] Proxy no responde en :${MediaFlowService.port}, se reinicia');
+      _log.add(
+          '[WARN] Proxy no responde en :${MediaFlowService.port}, se reinicia');
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(AppError.engine.message)));
@@ -435,7 +470,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _log.add('[REQUEST] GET host=$host'
         '${host != server.nombre.trim().toLowerCase() ? ' (alias: ${server.nombre})' : ''}');
     // No dejamos la contraseña en el log.
-    _log.add('  ${DebugLog.short(proxyUrl.replaceAll(MediaFlowService.apiPassword, '***'))}');
+    _log.add(
+        '  ${DebugLog.short(proxyUrl.replaceAll(MediaFlowService.apiPassword, '***'))}');
 
     // El endpoint devuelve un JSON con el destination_url; no es el video.
     final dio = Dio(BaseOptions(
@@ -454,7 +490,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _log.add('[INFO] campos del proxy: ${map.keys.join(', ')}');
         final headers = _extractHeaders(map['request_headers']);
         if (headers != null) {
-          _log.add('[HEADERS] ${DebugLog.short(headers.entries.map((e) => '${e.key}: ${e.value}').join(' | '), 200)}');
+          _log.add(
+              '[HEADERS] ${DebugLog.short(headers.entries.map((e) => '${e.key}: ${e.value}').join(' | '), 200)}');
         }
         return (
           url: destUrl,
@@ -463,14 +500,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
           host: host,
         );
       }
-      _log.add('[ERROR] ${server.nombre}: sin destination_url (HTTP ${response.statusCode}) '
+      _log.add(
+          '[ERROR] ${server.nombre}: sin destination_url (HTTP ${response.statusCode}) '
           '${DebugLog.short(body, 200)}');
     } on DioException catch (e) {
       final body = e.response?.data?.toString() ?? '';
-      _log.add('[ERROR] ${server.nombre}: HTTP ${e.response?.statusCode ?? '-'} '
+      _log.add(
+          '[ERROR] ${server.nombre}: HTTP ${e.response?.statusCode ?? '-'} '
           '${DebugLog.short(body.isNotEmpty ? body : (e.message ?? e.type.name), 200)}');
     } catch (e) {
-      _log.add('[ERROR] ${server.nombre}: ${DebugLog.short(e.toString(), 200)}');
+      _log.add(
+          '[ERROR] ${server.nombre}: ${DebugLog.short(e.toString(), 200)}');
     } finally {
       dio.close();
     }
@@ -488,15 +528,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Toma Referer y User-Agent de `request_headers` (sin distinguir mayúsculas).
   Map<String, String>? _extractHeaders(Object? raw) {
     if (raw is! Map) return null;
-    final lower = {for (final e in raw.entries) e.key.toString().toLowerCase(): e.value};
+    final lower = {
+      for (final e in raw.entries) e.key.toString().toLowerCase(): e.value
+    };
     final headers = <String, String>{
       if (lower['referer'] != null) 'Referer': lower['referer'].toString(),
-      if (lower['user-agent'] != null) 'User-Agent': lower['user-agent'].toString(),
+      if (lower['user-agent'] != null)
+        'User-Agent': lower['user-agent'].toString(),
     };
     return headers.isEmpty ? null : headers;
   }
 
-    Future<void> _select(int i) async {
+  Future<void> _select(int i) async {
     _errorTimer?.cancel();
     _errorShownAt = null;
     _watchdog.connecting();
@@ -517,24 +560,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
       final viaProxy = playback.viaProxy;
       final finalUrl = playback.url;
       if (!viaProxy) {
-        _log.add('[WARN] el proxy no devolvió mediaflow_proxy_url; se abre directo (puede dar 403)');
+        _log.add(
+            '[WARN] el proxy no devolvió mediaflow_proxy_url; se abre directo (puede dar 403)');
       }
 
-      final useAlt = _androidUsesExo || (viaProxy && _mdkHosts.contains(video.host));
-      _log.add('[PLAY] ${useAlt ? _engine.name : 'media_kit'} open${viaProxy ? ' (vía proxy)' : ''}: '
+      final useAlt = _androidUsesExo ||
+          _linuxUsesFvp ||
+          (viaProxy && _mdkHosts.contains(video.host));
+      _log.add(
+          '[PLAY] ${useAlt ? _engine.name : 'media_kit'} open${viaProxy ? ' (vía proxy)' : ''}: '
           '${DebugLog.short(finalUrl.replaceAll(MediaFlowService.apiPassword, '***'))}');
       final unreached = _unreachedResume;
       if (unreached != null && unreached > _resume) _resume = unreached;
       _unreachedResume = null;
-      if (_resume > Duration.zero) _log.add('[INFO] Reanudando en ${_resume.inSeconds}s');
+      if (_resume > Duration.zero) {
+        _log.add('[INFO] Reanudando en ${_resume.inSeconds}s');
+      }
       _durationLogged = false;
       if (useAlt) {
         try {
           await _openWithAlt(finalUrl, viaProxy ? null : video.headers);
           return;
         } catch (e) {
+          if (_linuxUsesFvp) {
+            rethrow;
+          }
           // Si el motor no está disponible, `media_kit` al menos reproduce desde donde pueda.
-          _log.add('[WARN] ${_engine.name} no disponible (${DebugLog.short(e.toString(), 200)}): '
+          _log.add(
+              '[WARN] ${_engine.name} no disponible (${DebugLog.short(e.toString(), 200)}): '
               'se usa media_kit');
         }
       }
@@ -559,15 +612,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Future<void> _openWithAlt(String url, Map<String, String>? headers) async {
     final engine = _engine;
-    await _player.stop();
+    if (!_linuxUsesFvp) {
+      await _player.stop();
+    }
     _altUrl = url;
     _altHeaders = headers;
     _altActive.value = true;
     // Un salto cae en el fotograma clave anterior, que puede estar varios segundos antes.
     const margin = Duration(seconds: 30);
     _guard = ResumeGuard(_resume > margin ? _resume - margin : Duration.zero);
-    _watchdog.begin();
     await engine.open(url, start: _resume, headers: headers);
+    _watchdog.begin();
   }
 
   Widget _videoArea() {
@@ -586,7 +641,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       surface: _engine.surface(),
                       phase: _watchdog.phase,
                       connectingLabel: 'Conectando al servidor...',
-                      title: '${widget.animeTitulo} · ${episodeLabel(widget.numero)}',
+                      title:
+                          '${widget.animeTitulo} · ${episodeLabel(widget.numero)}',
                       onNext: next == null ? null : () => _openEpisode(next),
                     ),
                   )
@@ -606,7 +662,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.error_outline_rounded, color: AppColors.textMuted, size: 36),
+                  const Icon(Icons.error_outline_rounded,
+                      color: AppColors.textMuted, size: 36),
                   const SizedBox(height: 8),
                   Text(_friendlyPlayerError(_playError!),
                       textAlign: TextAlign.center,
@@ -637,6 +694,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
         subtitle: 'Este episodio aún no tiene reproductores.',
       );
     }
+    return LayoutBuilder(
+      builder: (context, constraints) =>
+          constraints.maxWidth >= 1100 ? _wideBody() : _mobileBody(),
+    );
+  }
+
+  Widget _mobileBody() {
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -645,37 +709,117 @@ class _PlayerScreenState extends State<PlayerScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
             child: Text(widget.animeTitulo,
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text('${episodeLabel(widget.numero)} • ${episodeName(widget.numero)}',
-                style: const TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.w600)),
+            child: Text(
+                '${episodeLabel(widget.numero)} • ${episodeName(widget.numero)}',
+                style: const TextStyle(
+                    color: AppColors.textMuted, fontWeight: FontWeight.w600)),
           ),
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 24, 16, 8),
             child: Text('SERVIDORES',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8)),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (var i = 0; i < _servers.length; i++)
-                  ChoiceChip(
-                    label: Text(
-                        _servers[i].nombre.isEmpty ? 'Servidor ${i + 1}' : _servers[i].nombre),
-                    selected: i == _selected,
-                    onSelected: (_) => _select(i),
-                  ),
-              ],
-            ),
-          ),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: _serverChoices()),
           const SizedBox(height: 24),
         ],
       ),
+    );
+  }
+
+  Widget _wideBody() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1600),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 7,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _videoArea(),
+                    const SizedBox(height: 18),
+                    Text(widget.animeTitulo,
+                        style: const TextStyle(
+                            fontSize: 24, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    Text(
+                        '${episodeLabel(widget.numero)} • ${episodeName(widget.numero)}',
+                        style: const TextStyle(
+                            color: AppColors.textMuted,
+                            fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 32),
+              SizedBox(
+                width: 320,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(20),
+                        child: Opacity(
+                          opacity: 0.6,
+                          child: PosterImage(url: widget.imagen),
+                        ),
+                      ),
+                    ),
+                    FrostedPanel(
+                      borderRadius: BorderRadius.circular(20),
+                      tint: const Color(0xC914171C),
+                      blur: 22,
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('REPRODUCIR CON',
+                                style: TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.w800)),
+                            const SizedBox(height: 14),
+                            _serverChoices(),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _serverChoices() {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (var i = 0; i < _servers.length; i++)
+          ChoiceChip(
+            label: Text(_servers[i].nombre.isEmpty
+                ? 'Servidor ${i + 1}'
+                : _servers[i].nombre),
+            selected: i == _selected,
+            onSelected: (_) => _select(i),
+          ),
+      ],
     );
   }
 
@@ -687,11 +831,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(episodeName(widget.numero),
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             Text(widget.animeTitulo,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                style:
+                    const TextStyle(fontSize: 12, color: AppColors.textMuted)),
           ],
         ),
         actions: [
@@ -714,7 +860,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         children: [
           _body(),
           if (_showConsole)
-            DebugConsole(log: _log, onClose: () => setState(() => _showConsole = false)),
+            DebugConsole(
+                log: _log, onClose: () => setState(() => _showConsole = false)),
         ],
       ),
     );

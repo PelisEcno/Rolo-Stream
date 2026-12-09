@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'iptv/iptv_service.dart';
 import 'services/auth_service.dart';
@@ -11,7 +14,9 @@ import 'ui/theme/app_theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  MediaKit.ensureInitialized();
+  if (defaultTargetPlatform != TargetPlatform.linux) {
+    MediaKit.ensureInitialized();
+  }
   await HttpClientService.instance.init();
   await MediaFlowService.start();
   await initSourceRegistry();
@@ -28,7 +33,8 @@ class RoloStreamApp extends StatefulWidget {
   State<RoloStreamApp> createState() => _RoloStreamAppState();
 }
 
-class _RoloStreamAppState extends State<RoloStreamApp> with WidgetsBindingObserver {
+class _RoloStreamAppState extends State<RoloStreamApp>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
@@ -38,6 +44,7 @@ class _RoloStreamAppState extends State<RoloStreamApp> with WidgetsBindingObserv
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(MediaFlowService.stop());
     super.dispose();
   }
 

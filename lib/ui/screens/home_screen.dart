@@ -29,8 +29,10 @@ class _HomeScreenState extends State<HomeScreen> {
     _episodesFuture = _source.getLatestEpisodes();
   }
 
-  void _reloadSeries() => setState(() => _seriesFuture = _source.getRecentSeries());
-  void _reloadEpisodes() => setState(() => _episodesFuture = _source.getLatestEpisodes());
+  void _reloadSeries() =>
+      setState(() => _seriesFuture = _source.getRecentSeries());
+  void _reloadEpisodes() =>
+      setState(() => _episodesFuture = _source.getLatestEpisodes());
 
   Future<void> _refresh() async {
     setState(() {
@@ -47,14 +49,18 @@ class _HomeScreenState extends State<HomeScreen> {
   void _openSerie(RecentSerie s) => Navigator.push(
         context,
         MaterialPageRoute(
-            builder: (_) => DetailScreen(sourceId: _source.id, nombre: s.titulo, url: s.url, imagen: s.imagen)),
+            builder: (_) => DetailScreen(
+                sourceId: _source.id,
+                nombre: s.titulo,
+                url: s.url,
+                imagen: s.imagen)),
       );
 
   void _openEpisode(RecentEpisode ep) {
     final parsed = _source.parseEpisodeUrl(ep.url);
     if (parsed == null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('No se pudo abrir el episodio')));
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudo abrir el episodio')));
       return;
     }
     Navigator.push(
@@ -105,13 +111,17 @@ class _HomeScreenState extends State<HomeScreen> {
         // shrinkWrap). Sin rebote: con el banner detrás de la barra, el rebote de iOS
         // dejaba ver el fondo vacío encima. AlwaysScrollable mantiene el pull-to-refresh.
         child: CustomScrollView(
-          physics: const ClampingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+          physics: const ClampingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics()),
           slivers: [
             SliverToBoxAdapter(
               child: _HeroSection(
-                  future: _seriesFuture, onOpen: _openSerie, onRetry: _reloadSeries),
+                  future: _seriesFuture,
+                  onOpen: _openSerie,
+                  onRetry: _reloadSeries),
             ),
-            SliverToBoxAdapter(child: _ContinueWatchingSection(onOpen: _resume)),
+            SliverToBoxAdapter(
+                child: _ContinueWatchingSection(onOpen: _resume)),
             SliverToBoxAdapter(
               child: _RecentEpisodesSection(
                   future: _episodesFuture,
@@ -120,7 +130,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   onRetry: _reloadEpisodes),
             ),
             _RecentSeriesSection(
-                future: _seriesFuture, onOpen: _openSerie, onRetry: _reloadSeries),
+                future: _seriesFuture,
+                onOpen: _openSerie,
+                onRetry: _reloadSeries),
             const SliverToBoxAdapter(child: SizedBox(height: 24)),
           ],
         ),
@@ -136,7 +148,8 @@ class _SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
-        child: Text(text, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        child: Text(text,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
       );
 }
 
@@ -146,7 +159,8 @@ class _HeroSection extends StatelessWidget {
   final Future<List<RecentSerie>> future;
   final void Function(RecentSerie) onOpen;
   final VoidCallback onRetry;
-  const _HeroSection({required this.future, required this.onOpen, required this.onRetry});
+  const _HeroSection(
+      {required this.future, required this.onOpen, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
@@ -202,14 +216,19 @@ class _HeroSection extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            fontSize: 26, fontWeight: FontWeight.w900, height: 1.1)),
+                            fontSize: 26,
+                            fontWeight: FontWeight.w900,
+                            height: 1.1)),
                     const SizedBox(height: 14),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: () => onOpen(s),
-                        icon: const Icon(Icons.play_arrow_rounded),
-                        label: const Text('VER AHORA'),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: () => onOpen(s),
+                          icon: const Icon(Icons.play_arrow_rounded),
+                          label: const Text('VER AHORA'),
+                        ),
                       ),
                     ),
                   ],
@@ -245,7 +264,8 @@ class _ContinueWatchingSection extends StatelessWidget {
           count: items.length,
           itemWidth: 208,
           height: 117,
-          builder: (i) => _ContinueCard(progress: items[i], onTap: () => onOpen(items[i])),
+          builder: (i) =>
+              _ContinueCard(progress: items[i], onTap: () => onOpen(items[i])),
         );
       },
     );
@@ -301,10 +321,12 @@ class _WideCard extends StatelessWidget {
                 right: 6,
                 top: 6,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                   color: Colors.black87,
                   child: Text(fecha,
-                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+                      style: const TextStyle(
+                          fontSize: 10, fontWeight: FontWeight.w700)),
                 ),
               ),
             Positioned(
@@ -317,11 +339,14 @@ class _WideCard extends StatelessWidget {
                   if (etiqueta != null)
                     Text(etiqueta!,
                         style: const TextStyle(
-                            color: AppColors.primary, fontSize: 11, fontWeight: FontWeight.w800)),
+                            color: AppColors.primary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800)),
                   Text(titulo,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w700)),
                 ],
               ),
             ),
@@ -397,7 +422,8 @@ class _EpisodeCard extends StatelessWidget {
   final RecentEpisode ep;
   final int? numero;
   final VoidCallback onTap;
-  const _EpisodeCard({required this.ep, required this.numero, required this.onTap});
+  const _EpisodeCard(
+      {required this.ep, required this.numero, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -438,8 +464,8 @@ class _RecentSeriesSection extends StatelessWidget {
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               sliver: SliverGrid.builder(
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 190,
                   childAspectRatio: 2 / 3,
                   crossAxisSpacing: 10,
                   mainAxisSpacing: 10,
@@ -452,8 +478,9 @@ class _RecentSeriesSection extends StatelessWidget {
                         onTap: () => onOpen(series[i]),
                       )
                     : const DecoratedBox(
-                        decoration:
-                            BoxDecoration(color: AppColors.surface, borderRadius: AppRadius.cardAll)),
+                        decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: AppRadius.cardAll)),
               ),
             ),
           ],

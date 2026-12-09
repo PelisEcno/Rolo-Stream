@@ -38,7 +38,8 @@ class _AiringScreenState extends State<AiringScreen> {
   }
 
   void _onScroll() {
-    if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 400) _loadNext();
+    if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 400)
+      _loadNext();
   }
 
   Future<void> _loadNext() async {
@@ -64,7 +65,9 @@ class _AiringScreenState extends State<AiringScreen> {
     }
     // Si la primera página no llena la pantalla, el scroll nunca se dispara.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scroll.hasClients && _scroll.position.maxScrollExtent <= 0) _loadNext();
+      if (mounted &&
+          _scroll.hasClients &&
+          _scroll.position.maxScrollExtent <= 0) _loadNext();
     });
   }
 
@@ -110,8 +113,8 @@ class _AiringScreenState extends State<AiringScreen> {
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             sliver: SliverGrid.builder(
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 3,
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 190,
                 childAspectRatio: 2 / 3,
                 crossAxisSpacing: 10,
                 mainAxisSpacing: 10,
@@ -125,8 +128,11 @@ class _AiringScreenState extends State<AiringScreen> {
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => DetailScreen(sourceId: _source.id, 
-                        nombre: _items[i].titulo, url: _items[i].url, imagen: _items[i].imagen),
+                    builder: (_) => DetailScreen(
+                        sourceId: _source.id,
+                        nombre: _items[i].titulo,
+                        url: _items[i].url,
+                        imagen: _items[i].imagen),
                   ),
                 ),
               ),

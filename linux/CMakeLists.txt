@@ -57,6 +57,38 @@ pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0)
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 
+# Build MediaFlow as a Linux sidecar. The installed Flutter bundle contains both
+# executables, so end users do not need Rust or a separately running proxy.
+set(MEDIAFLOW_PROXY_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../mediaflow-proxy-light")
+if(NOT EXISTS "${MEDIAFLOW_PROXY_SOURCE_DIR}/Cargo.toml")
+  message(FATAL_ERROR
+    "MediaFlow source is missing. Run: bash tool/build_linux_bundle.sh")
+endif()
+find_program(CARGO_EXECUTABLE cargo)
+if(NOT CARGO_EXECUTABLE)
+  message(FATAL_ERROR "Cargo is required to build the Linux MediaFlow sidecar")
+endif()
+set(MEDIAFLOW_PROXY_BINARY
+  "${MEDIAFLOW_PROXY_SOURCE_DIR}/target/release/mediaflow-proxy-light")
+file(GLOB_RECURSE MEDIAFLOW_PROXY_SOURCES CONFIGURE_DEPENDS
+  "${MEDIAFLOW_PROXY_SOURCE_DIR}/src/*.rs"
+  "${MEDIAFLOW_PROXY_SOURCE_DIR}/crates/*.rs"
+  "${MEDIAFLOW_PROXY_SOURCE_DIR}/static/*")
+list(APPEND MEDIAFLOW_PROXY_SOURCES
+  "${MEDIAFLOW_PROXY_SOURCE_DIR}/Cargo.toml"
+  "${MEDIAFLOW_PROXY_SOURCE_DIR}/Cargo.lock")
+add_custom_command(
+  OUTPUT "${MEDIAFLOW_PROXY_BINARY}"
+  COMMAND "${CARGO_EXECUTABLE}" build --release --manifest-path
+          "${MEDIAFLOW_PROXY_SOURCE_DIR}/Cargo.toml"
+  DEPENDS ${MEDIAFLOW_PROXY_SOURCES}
+  WORKING_DIRECTORY "${MEDIAFLOW_PROXY_SOURCE_DIR}"
+  COMMENT "Building MediaFlow Proxy for Linux"
+  USES_TERMINAL
+  VERBATIM)
+add_custom_target(mediaflow_proxy DEPENDS "${MEDIAFLOW_PROXY_BINARY}")
+add_dependencies(${BINARY_NAME} mediaflow_proxy)
+
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
 
@@ -93,6 +125,8 @@ set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}/lib")
 
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
+install(PROGRAMS "${MEDIAFLOW_PROXY_BINARY}"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)

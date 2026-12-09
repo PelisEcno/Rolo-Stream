@@ -11,7 +11,6 @@ class DetailScreen extends StatefulWidget {
   final String nombre;
   final String url;
   final String imagen;
-
   /// Fuente de la que viene la serie; si es null se usa la activa.
   final String? sourceId;
 
@@ -73,7 +72,11 @@ class _DetailScreenState extends State<DetailScreen> {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0x80000000), Colors.transparent, AppColors.background],
+                  colors: [
+                    Color(0x80000000),
+                    Colors.transparent,
+                    AppColors.background
+                  ],
                   stops: [0, 0.45, 1],
                 ),
               ),
@@ -89,7 +92,9 @@ class _DetailScreenState extends State<DetailScreen> {
       children: [
         Expanded(
           child: FilledButton.icon(
-            onPressed: d.episodios.isEmpty ? null : () => _play(d.episodios.first, imagen),
+            onPressed: d.episodios.isEmpty
+                ? null
+                : () => _play(d.episodios.first, imagen),
             icon: const Icon(Icons.play_arrow_rounded),
             label: Text(d.episodios.isEmpty
                 ? 'SIN EPISODIOS'
@@ -102,10 +107,13 @@ class _DetailScreenState extends State<DetailScreen> {
           builder: (_, __) {
             final fav = FavoritesService.instance.isFavorite(widget.url);
             return OutlinedButton(
-              onPressed: () => FavoritesService.instance
-                  .toggle(FavoriteAnime(
-                  nombre: titulo, url: widget.url, imagen: imagen, sourceId: _source.id)),
-              child: Icon(fav ? Icons.bookmark_rounded : Icons.bookmark_add_outlined),
+              onPressed: () => FavoritesService.instance.toggle(FavoriteAnime(
+                  nombre: titulo,
+                  url: widget.url,
+                  imagen: imagen,
+                  sourceId: _source.id)),
+              child: Icon(
+                  fav ? Icons.bookmark_rounded : Icons.bookmark_add_outlined),
             );
           },
         ),
@@ -143,7 +151,9 @@ class _DetailScreenState extends State<DetailScreen> {
                 children: [
                   Text(episodeLabel(ep.numero),
                       style: const TextStyle(
-                          color: AppColors.primary, fontWeight: FontWeight.w800, fontSize: 12)),
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12)),
                   const SizedBox(height: 2),
                   Text(episodeName(ep.numero),
                       maxLines: 2,
@@ -164,9 +174,12 @@ class _DetailScreenState extends State<DetailScreen> {
       body: FutureBuilder<AnimeDetail>(
         future: _future,
         builder: (context, snap) {
+          final wide = MediaQuery.sizeOf(context).width >= 1000;
           final d = snap.data;
-          final imagen = (d?.imagen.isNotEmpty ?? false) ? d!.imagen : widget.imagen;
-          final titulo = (d?.titulo.isNotEmpty ?? false) ? d!.titulo : widget.nombre;
+          final imagen =
+              (d?.imagen.isNotEmpty ?? false) ? d!.imagen : widget.imagen;
+          final titulo =
+              (d?.titulo.isNotEmpty ?? false) ? d!.titulo : widget.nombre;
           final meta = [
             if (d != null && d.estado.isNotEmpty) d.estado,
             if (d != null) ...d.generos,
@@ -176,71 +189,91 @@ class _DetailScreenState extends State<DetailScreen> {
             slivers: [
               _hero(imagen, titulo),
               SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(titulo,
-                          style: const TextStyle(
-                              fontSize: 26, fontWeight: FontWeight.w900, height: 1.1)),
-                      if (meta.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(meta,
-                            style: const TextStyle(
-                                color: AppColors.textMuted,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.4)),
-                      ],
-                      if (d != null) ...[
-                        const SizedBox(height: 16),
-                        _actions(d, titulo, imagen),
-                        if (d.sinopsis.isNotEmpty) ...[
-                          const SizedBox(height: 16),
-                          GestureDetector(
-                            onTap: () => setState(() => _expanded = !_expanded),
-                            child: Text(
-                              d.sinopsis,
-                              maxLines: _expanded ? null : 4,
-                              overflow: _expanded ? null : TextOverflow.ellipsis,
-                              style: const TextStyle(color: Color(0xFFD0D0D0), height: 1.5),
-                            ),
-                          ),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton(
-                              onPressed: () => setState(() => _expanded = !_expanded),
-                              style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                              child: Text(_expanded ? 'MOSTRAR MENOS' : 'MOSTRAR MÁS',
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints:
+                        BoxConstraints(maxWidth: wide ? 1080 : double.infinity),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(titulo,
+                              style: const TextStyle(
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.w900,
+                                  height: 1.1)),
+                          if (meta.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Text(meta,
+                                style: const TextStyle(
+                                    color: AppColors.textMuted,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.4)),
+                          ],
+                          if (d != null) ...[
+                            const SizedBox(height: 16),
+                            _actions(d, titulo, imagen),
+                            if (d.sinopsis.isNotEmpty) ...[
+                              const SizedBox(height: 16),
+                              GestureDetector(
+                                onTap: () =>
+                                    setState(() => _expanded = !_expanded),
+                                child: Text(
+                                  d.sinopsis,
+                                  maxLines: _expanded ? null : 4,
+                                  overflow:
+                                      _expanded ? null : TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                      fontSize: 12, fontWeight: FontWeight.w800)),
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 8),
-                        const Divider(height: 1),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                child: Text('EPISODIOS (${d.episodios.length})',
-                                    style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.6)),
+                                      color: Color(0xFFD0D0D0), height: 1.5),
+                                ),
                               ),
-                            ),
-                            IconButton(
-                              tooltip: 'Invertir orden',
-                              icon: const Icon(Icons.swap_vert_rounded),
-                              onPressed: () => setState(() => _descending = !_descending),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: TextButton(
+                                  onPressed: () =>
+                                      setState(() => _expanded = !_expanded),
+                                  style: TextButton.styleFrom(
+                                      padding: EdgeInsets.zero),
+                                  child: Text(
+                                      _expanded
+                                          ? 'MOSTRAR MENOS'
+                                          : 'MOSTRAR MÁS',
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800)),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 8),
+                            const Divider(height: 1),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 12),
+                                    child: Text(
+                                        'EPISODIOS (${d.episodios.length})',
+                                        style: const TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.6)),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Invertir orden',
+                                  icon: const Icon(Icons.swap_vert_rounded),
+                                  onPressed: () => setState(
+                                      () => _descending = !_descending),
+                                ),
+                              ],
                             ),
                           ],
-                        ),
-                      ],
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -260,9 +293,18 @@ class _DetailScreenState extends State<DetailScreen> {
                   padding: const EdgeInsets.only(bottom: 32),
                   sliver: SliverList.builder(
                     itemCount: d.episodios.length,
-                    itemBuilder: (_, i) => _episodeTile(
-                        _descending ? d.episodios[d.episodios.length - 1 - i] : d.episodios[i],
-                        imagen),
+                    itemBuilder: (_, i) => Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                            maxWidth: wide ? 1080 : double.infinity),
+                        child: _episodeTile(
+                          _descending
+                              ? d.episodios[d.episodios.length - 1 - i]
+                              : d.episodios[i],
+                          imagen,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
             ],

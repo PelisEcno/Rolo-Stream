@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +20,11 @@ class MediaFlowService {
 
   static int _port = defaultPort;
   static bool _nativeRunning = false;
+  static Process? _linuxProcess;
+  static Future<int>? _linuxStarting;
+
+  @visibleForTesting
+  static bool useLinuxSidecar = Platform.isLinux;
 
   /// Puerto en el que se espera al proxy.
   static int get port => _port;
@@ -35,7 +41,8 @@ class MediaFlowService {
     if (host != 'zilla') return (url: proxyUrl, viaProxy: true);
 
     // Headers que solo necesita Zilla: a otro host le pisarían el `Referer` del extractor.
-    final destUrl = Uri.parse(proxyUrl).queryParameters['d'] ?? 'https://player.zilla-networks.com/';
+    final destUrl = Uri.parse(proxyUrl).queryParameters['d'] ??
+        'https://player.zilla-networks.com/';
     return (
       url: '$proxyUrl'
           '&h_referer=${Uri.encodeComponent(destUrl)}'
@@ -56,7 +63,16 @@ class MediaFlowService {
 
   /// Inicia el proxy nativo y devuelve el puerto en el que escucha.
   /// Si falla, devuelve [defaultPort] (por si el proxy corre por fuera de la app).
-  static Future<int> start() async {
+  static Future<int> start() {
+    if (useLinuxSidecar) {
+      return _linuxStarting ??= _startLinux().whenComplete(() {
+        _linuxStarting = null;
+      });
+    }
+    return _startNative();
+  }
+
+  static Future<int> _startNative() async {
     try {
       final int? port = await _channel
           .invokeMethod<int>('startProxy')
@@ -67,6 +83,59 @@ class MediaFlowService {
       debugPrint('MediaFlow no arrancó ($e). Se usa el puerto $defaultPort.');
       _port = defaultPort;
       _nativeRunning = false;
+    }
+    return _port;
+  }
+
+  static Future<int> _startLinux() async {
+    _port = defaultPort;
+    if (await isRunning()) {
+      _nativeRunning = _linuxProcess != null;
+      return _port;
+    }
+
+    final executable = File(
+      '${File(Platform.resolvedExecutable).parent.path}'
+      '${Platform.pathSeparator}mediaflow-proxy-light',
+    );
+    if (!await executable.exists()) {
+      _nativeRunning = false;
+      debugPrint('No se encontró el proxy empaquetado: ${executable.path}');
+      return _port;
+    }
+
+    try {
+      final process = await Process.start(
+        executable.path,
+        const [],
+        environment: const {
+          'APP__SERVER__HOST': '127.0.0.1',
+          'APP__SERVER__PORT': '$defaultPort',
+          'APP__AUTH__API_PASSWORD': apiPassword,
+          'APP__SERVER__WORKERS': '1',
+        },
+      );
+      _linuxProcess = process;
+      _nativeRunning = true;
+      process.stdout.listen((_) {});
+      process.stderr.listen((_) {});
+      unawaited(process.exitCode.then((code) {
+        if (identical(_linuxProcess, process)) {
+          _linuxProcess = null;
+          _nativeRunning = false;
+          debugPrint('MediaFlow Linux terminó (código $code).');
+        }
+      }));
+
+      for (var i = 0; i < 15; i++) {
+        if (await isRunning()) return _port;
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+      debugPrint('MediaFlow Linux no abrió el puerto $defaultPort.');
+      await stop();
+    } catch (e) {
+      _nativeRunning = false;
+      debugPrint('MediaFlow Linux no arrancó: $e');
     }
     return _port;
   }
@@ -94,7 +163,8 @@ class MediaFlowService {
   /// Comprueba que el proxy responda y, si no, lo reinicia.
   /// Útil al volver de segundo plano, donde el sistema suele matarlo.
   /// Varias llamadas simultáneas comparten el mismo intento.
-  static Future<bool> ensureRunning() => _ensuring ??= _ensureRunning().whenComplete(() {
+  static Future<bool> ensureRunning() =>
+      _ensuring ??= _ensureRunning().whenComplete(() {
         _ensuring = null;
       });
 
@@ -115,6 +185,12 @@ class MediaFlowService {
   /// Con el puerto sin responder, `startProxy` no sirve: al suspender la app iOS se lleva el
   /// socket, pero el flag del servidor sigue en `true` y solo contesta "ya estaba corriendo".
   static Future<void> restart() async {
+    if (useLinuxSidecar) {
+      await stop();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await start();
+      return;
+    }
     try {
       final int? port = await _channel
           .invokeMethod<int>('restartProxy')
@@ -129,6 +205,20 @@ class MediaFlowService {
 
   /// Detiene el proxy nativo.
   static Future<void> stop() async {
+    if (useLinuxSidecar) {
+      final process = _linuxProcess;
+      _linuxProcess = null;
+      _nativeRunning = false;
+      if (process != null) {
+        process.kill(ProcessSignal.sigterm);
+        try {
+          await process.exitCode.timeout(const Duration(seconds: 3));
+        } on TimeoutException {
+          process.kill(ProcessSignal.sigkill);
+        }
+      }
+      return;
+    }
     try {
       await _channel.invokeMethod('stopProxy');
     } catch (e) {
