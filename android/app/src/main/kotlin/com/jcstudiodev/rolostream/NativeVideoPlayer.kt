@@ -121,9 +121,9 @@ class NativeVideoPlayer(
         }
 
         init {
-            // Arranca con poco búfer para que la imagen salga pronto, y acumula hasta 50 s después.
+            // Conserva un arranque ágil y más margen para absorber variaciones de red en HLS.
             val loadControl = DefaultLoadControl.Builder()
-                .setBufferDurationsMs(15_000, 50_000, 1_000, 2_000)
+                .setBufferDurationsMs(25_000, 60_000, 1_500, 4_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
             val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
