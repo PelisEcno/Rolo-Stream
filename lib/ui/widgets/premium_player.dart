@@ -14,16 +14,12 @@ const kPlayerBufferBytes = 128 * 1024 * 1024;
 const _lavfReconnect = 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,'
     'reconnect_on_http_error=5xx,reconnect_delay_max=4';
 
-/// Brillo de la app al abrir el reproductor: el gesto de brillo parte de este valor.
 double? _appBrightness;
 
-/// Lee el brillo actual para que el gesto de brillo parta de él.
 Future<void> loadAppBrightness() async {
   try {
     _appBrightness = await ScreenBrightness.instance.application;
-  } catch (_) {
-    // Sin brillo disponible el gesto parte del valor por defecto.
-  }
+  } catch (_) {}
 }
 
 double? currentAppBrightness() => _appBrightness;
@@ -37,30 +33,34 @@ void resetAppBrightness() {
   ScreenBrightness.instance.resetApplicationScreenBrightness().catchError((Object _) {});
 }
 
-/// Crea un `Player` con buffer grande y pre-buffering agresivo.
-///
-/// Las propiedades de mpv se aplican en cuanto el reproductor está listo; si alguna no existe
-/// en la build de libmpv de la plataforma se ignora (no afecta a la reproducción).
+/// Crea un `Player` con buffer grande. En Linux forzamos decodificación por software para evitar crasheos de CUDA.
 Player createPremiumPlayer({MPVLogLevel logLevel = MPVLogLevel.error}) {
   loadAppBrightness();
+  
   final player = Player(
-    configuration: PlayerConfiguration(bufferSize: kPlayerBufferBytes, logLevel: logLevel),
+    configuration: PlayerConfiguration(
+      bufferSize: kPlayerBufferBytes, 
+      logLevel: logLevel,
+    ),
   );
+  
   final platform = player.platform;
   if (platform is NativePlayer) {
-    const props = {
+    final props = {
       'cache': 'yes',
       'demuxer-max-bytes': '$kPlayerBufferBytes',
       'demuxer-max-back-bytes': '${32 * 1024 * 1024}',
       'demuxer-readahead-secs': '120',
       'cache-secs': '120',
-      // Si se vacía el buffer, mpv espera a tener 3 s antes de reanudar en vez de tartamudear.
       'cache-pause': 'yes',
       'cache-pause-wait': '3',
-      // Por defecto mpv espera 60 s a un servidor que no responde.
       'network-timeout': '10',
       'demuxer-lavf-o': _lavfReconnect,
       'stream-lavf-o': _lavfReconnect,
+      
+      // 🔥 FORZAR SOFTWARE EN LINUX PARA EVITAR CUDA_ERROR
+      if (defaultTargetPlatform == TargetPlatform.linux) 'hwdec': 'no',
+      if (defaultTargetPlatform == TargetPlatform.linux) 'vo': 'x11', 
     };
     for (final e in props.entries) {
       platform.setProperty(e.key, e.value).catchError((_) {});
@@ -69,25 +69,19 @@ Player createPremiumPlayer({MPVLogLevel logLevel = MPVLogLevel.error}) {
   return player;
 }
 
-/// `hwdec` del reproductor: en iOS, VideoToolbox falla con muchos streams IPTV
-/// (`Error while decoding frame`) y se decodifica por software. `null` deja el de `media_kit`.
 String? hwdecFor(TargetPlatform platform) => platform == TargetPlatform.iOS ? 'no' : null;
 
 VideoController createPremiumController(Player player) => VideoController(
       player,
-      configuration: VideoControllerConfiguration(hwdec: hwdecFor(defaultTargetPlatform)),
+      configuration: VideoControllerConfiguration(
+        hwdec: hwdecFor(defaultTargetPlatform),
+        // 🔥 FORZAR RENDERIZADO POR SOFTWARE EN LINUX
+        enableHardwareAcceleration: defaultTargetPlatform != TargetPlatform.linux,
+      ),
     );
 
 enum PlaybackPhase { idle, connecting, retrying, playing, failed }
 
-/// Reabre la fuente si la posición del video deja de avanzar, al arrancar o en mitad de la
-/// reproducción. Mientras tanto la reproducción no se corta: solo cambia el mensaje de [phase].
-///
-/// Se mira la posición porque `Player.state.playing` solo indica que no está en pausa (es `true`
-/// aunque el video no haya empezado) y `buffering` pasa a `false` en cada `Player.open`.
-///
-/// Cada intento espera más que el anterior ([attemptTimeouts]): un stream que tarda 15 s en
-/// arrancar reiniciado siempre a los 10 s no llegaría a verse nunca. Agotados, llama a [onGiveUp].
 class PlaybackWatchdog {
   PlaybackWatchdog(
     Player player, {
@@ -100,7 +94,6 @@ class PlaybackWatchdog {
           onGiveUp: onGiveUp,
         );
 
-  /// Con cualquier motor, y sin libmpv en las pruebas.
   PlaybackWatchdog.withSource({
     required Stream<Duration> position,
     required bool Function() shouldWatch,
@@ -124,8 +117,6 @@ class PlaybackWatchdog {
 
   final phase = ValueNotifier<PlaybackPhase>(PlaybackPhase.idle);
 
-  /// Avance necesario para dar el video por arrancado, y salto máximo que cuenta como avance:
-  /// `Player.open` y los `seek` también mueven la posición, sin que se esté reproduciendo nada.
   static const _startedAfter = Duration(seconds: 1);
   static const _maxStep = Duration(seconds: 2);
 
@@ -136,21 +127,17 @@ class PlaybackWatchdog {
   Duration _progress = Duration.zero;
   Duration _lastGood = Duration.zero;
 
-  /// La línea de tiempo del reproductor cambió (se abrió otro tramo): lo anterior ya no sirve de
-  /// referencia, pero los intentos gastados siguen contando.
   void resetPosition() {
     _last = null;
     _progress = Duration.zero;
     _lastGood = Duration.zero;
   }
 
-  /// Aún no hay nada que vigilar (por ejemplo, se está resolviendo el servidor).
   void connecting() {
     _timer?.cancel();
     phase.value = PlaybackPhase.connecting;
   }
 
-  /// Llamar justo antes de abrir una fuente nueva.
   void begin() {
     _attempt = 0;
     _last = null;
@@ -193,12 +180,10 @@ class PlaybackWatchdog {
   }
 
   void _onTimeout() {
-    // Ya arrancó: una pausa del usuario o el final del video no son un atasco.
     if (phase.value == PlaybackPhase.playing && !_shouldWatch()) {
       _arm(stallTimeout);
       return;
     }
-    // Un atasco en plena reproducción empieza de nuevo por el primer reintento.
     _attempt++;
     if (_attempt >= attemptTimeouts.length) {
       phase.value = PlaybackPhase.failed;
@@ -208,9 +193,7 @@ class PlaybackWatchdog {
     _progress = Duration.zero;
     phase.value = PlaybackPhase.retrying;
     _arm(attemptTimeouts[_attempt]);
-    reopen(_lastGood).catchError((Object _) {
-      // El temporizador ya armado cuenta este intento como fallido.
-    });
+    reopen(_lastGood).catchError((Object _) {});
   }
 
   void dispose() {
@@ -220,7 +203,6 @@ class PlaybackWatchdog {
   }
 }
 
-/// Reabre [media] y vuelve a [resumeAt] (en un directo no hay posición a la que volver).
 Future<void> reopenAt(Player player, Media media, Duration resumeAt) async {
   await player.open(media);
   if (resumeAt < const Duration(seconds: 2)) return;
@@ -230,8 +212,6 @@ Future<void> reopenAt(Player player, Media media, Duration resumeAt) async {
   if (known > Duration.zero) await player.seek(resumeAt);
 }
 
-/// Marca discreta en la esquina inferior derecha. Queda por debajo del botón de pantalla completa
-/// y no captura toques.
 class PlayerWatermark extends StatelessWidget {
   const PlayerWatermark({super.key});
 
@@ -255,12 +235,8 @@ class PlayerWatermark extends StatelessWidget {
   }
 }
 
-/// Spinner con el estado de la conexión. Durante un buffering normal no lleva texto.
 class PlaybackStatusOverlay extends StatelessWidget {
   final Stream<bool> buffering;
-
-  /// Se lee al mostrar el spinner, no al crear el widget: esto se construye mientras el video aún
-  /// carga y el aviso de que ya cargó puede llegar antes de empezar a escuchar [buffering].
   final bool Function() isBuffering;
   final ValueListenable<PlaybackPhase> phase;
   final String connectingLabel;
@@ -281,9 +257,7 @@ class PlaybackStatusOverlay extends StatelessWidget {
           if (label != null)
             Padding(
               padding: const EdgeInsets.only(top: 10),
-              child: Text(label,
-                  style: const TextStyle(
-                      color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+              child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
             ),
         ],
       ),
@@ -310,10 +284,6 @@ class PlaybackStatusOverlay extends StatelessWidget {
   }
 }
 
-/// Pista de audio que hay que fijar en un directo, o `null` si no hace falta.
-///
-/// Con `auto`, mpv puede quedarse sin audio en canales cuyas pistas no declaran idioma ni pista
-/// por defecto. Se fija la primera real; si ya hay una elegida se respeta.
 AudioTrack? liveAudioTrackToForce(Tracks tracks, Track current) {
   final id = current.audio.id;
   if (id != 'auto' && id != 'no') return null;
@@ -323,21 +293,11 @@ AudioTrack? liveAudioTrackToForce(Tracks tracks, Track current) {
   return null;
 }
 
-/// Botón central de un directo: solo aparece si está parado, para volver a reproducir.
-/// Un canal en vivo no se puede pausar.
 class LivePlayButton extends StatelessWidget {
   final Stream<bool> playing;
-
-  /// Se lee al mostrar el botón, no al crear el widget: el aviso de que empezó a reproducir puede
-  /// llegar antes de empezar a escuchar [playing].
   final bool Function() isPlaying;
   final VoidCallback onPlay;
-  const LivePlayButton({
-    super.key,
-    required this.playing,
-    required this.isPlaying,
-    required this.onPlay,
-  });
+  const LivePlayButton({super.key, required this.playing, required this.isPlaying, required this.onPlay});
 
   @override
   Widget build(BuildContext context) {
@@ -364,24 +324,16 @@ class _LiveBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: AppColors.primary,
-        borderRadius: BorderRadius.circular(2),
-      ),
-      child: const Text('EN VIVO',
-          style: TextStyle(
-              color: Colors.black, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
+      decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(2)),
+      child: const Text('EN VIVO', style: TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
     );
   }
 }
 
-/// Botón para elegir la calidad cuando la fuente es una master playlist HLS con varias variantes.
-/// No se dibuja si el stream solo tiene una.
 class QualityButton extends StatelessWidget {
   final Player player;
   const QualityButton({super.key, required this.player});
 
-  /// Variantes reales (sin las pistas virtuales `auto` y `no`), de mayor a menor resolución.
   static List<VideoTrack> variantsOf(Tracks tracks) {
     final list = [
       for (final t in tracks.video)
@@ -428,11 +380,8 @@ class QualityButton extends StatelessWidget {
             final auto = current == null || current.id == 'auto';
             Widget row(String label, bool selected, VideoTrack track) => ListTile(
                   dense: true,
-                  title: Text(label,
-                      style: TextStyle(
-                          fontWeight: FontWeight.w700, color: selected ? AppColors.primary : null)),
-                  trailing:
-                      selected ? const Icon(Icons.check_rounded, color: AppColors.primary) : null,
+                  title: Text(label, style: TextStyle(fontWeight: FontWeight.w700, color: selected ? AppColors.primary : null)),
+                  trailing: selected ? const Icon(Icons.check_rounded, color: AppColors.primary) : null,
                   onTap: () {
                     player.setVideoTrack(track);
                     Navigator.pop(ctx);
@@ -443,9 +392,7 @@ class QualityButton extends StatelessWidget {
               children: [
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Text('CALIDAD',
-                      style:
-                          TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                  child: Text('CALIDAD', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
                 ),
                 row('Automática', auto, VideoTrack.auto()),
                 for (final v in variants) row(labelOf(v), !auto && current.id == v.id, v),
@@ -458,22 +405,12 @@ class QualityButton extends StatelessWidget {
   }
 }
 
-/// Barra de progreso para motores sin controles propios.
-///
-/// Lee posición y duración por su cuenta en vez de recibir valores fijos, porque en pantalla completa
-/// el widget puede vivir mucho más que el video que había al crearlo.
 class TimelineBar extends StatefulWidget {
   final Stream<Duration> position;
   final Duration Function() currentPosition;
   final Duration Function() duration;
   final void Function(Duration) onSeek;
-  const TimelineBar({
-    super.key,
-    required this.position,
-    required this.currentPosition,
-    required this.duration,
-    required this.onSeek,
-  });
+  const TimelineBar({super.key, required this.position, required this.currentPosition, required this.duration, required this.onSeek});
 
   static String format(Duration d) {
     String two(int n) => n.toString().padLeft(2, '0');
@@ -498,16 +435,11 @@ class _TimelineBarState extends State<TimelineBar> {
   }
 
   Widget _bar(Duration position, Duration duration) {
-    // Hasta conocer la duración, `Slider` necesita un máximo mayor que su mínimo.
     final max = duration > Duration.zero ? duration.inMilliseconds.toDouble() : 1.0;
     final value = (_dragging ?? position.inMilliseconds.toDouble()).clamp(0.0, max);
     return Row(
       children: [
-        Text(
-          '${TimelineBar.format(Duration(milliseconds: value.round()))} / '
-          '${TimelineBar.format(duration)}',
-          style: const TextStyle(color: Colors.white, fontSize: 12),
-        ),
+        Text('${TimelineBar.format(Duration(milliseconds: value.round()))} / ${TimelineBar.format(duration)}', style: const TextStyle(color: Colors.white, fontSize: 12)),
         Expanded(
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
@@ -537,11 +469,6 @@ class _TimelineBarState extends State<TimelineBar> {
   }
 }
 
-/// Tema de los controles. Un directo no tiene barra de progreso, ni nada para buscar o pausar.
-///
-/// No hay que tocar los márgenes inferiores: `media_kit` excluye `16 + margen + buttonBarHeight`
-/// de la zona que recibe los toques, y en la vista normal (unos 210 px de alto) cada píxel
-/// añadido deja sin respuesta una parte mayor del video.
 MaterialVideoControlsThemeData premiumControlsTheme(
   MaterialVideoControlsThemeData base, {
   required bool live,
@@ -569,7 +496,6 @@ MaterialVideoControlsThemeData premiumControlsTheme(
     onBrightnessChanged: onBrightnessChanged,
     initialBrightness: initialBrightness,
     onBrightnessReset: onBrightnessReset,
-    // El spinner lo pinta `PlaybackStatusOverlay`, que además dice qué está pasando.
     bufferingIndicatorBuilder: (_) => const SizedBox.shrink(),
     seekBarPositionColor: AppColors.primary,
     seekBarThumbColor: AppColors.primary,
@@ -583,14 +509,10 @@ MaterialVideoControlsThemeData premiumControlsTheme(
   );
 }
 
-/// Vídeo con los controles estilo RoloStream: marca de agua, gestos (doble toque ±10 s,
-/// deslizar para volumen y brillo), selector de calidad y estado de la conexión.
 class PremiumVideo extends StatelessWidget {
   final Player player;
   final VideoController controller;
   final ValueListenable<PlaybackPhase> phase;
-
-  /// `true` directo, `false` bajo demanda, `null` lo decide la duración (0 = directo).
   final bool? live;
   final String connectingLabel;
 
@@ -633,8 +555,6 @@ class PremiumVideo extends StatelessWidget {
           fullscreen: _theme(kDefaultMaterialVideoControlsThemeDataFullscreen, isLive),
           child: Video(
             controller: controller,
-            // Los controles también se construyen en pantalla completa: la marca de agua y el
-            // estado viajan con ellos.
             controls: (state) => Stack(
               fit: StackFit.expand,
               children: [

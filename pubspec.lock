@@ -400,7 +400,7 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: "8a0b69a94d13b1302fb9c4a839ca30d19e071df3"
+      resolved-ref: "375a19f096f5da777e091a1566842dc12bb1b542"
       url: "https://github.com/Apisandservers/rolostream-plugin-hentaila"
     source: git
     version: "1.0.0"
