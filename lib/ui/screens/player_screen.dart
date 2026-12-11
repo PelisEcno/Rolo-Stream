@@ -163,14 +163,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _showConsole = false;
 
     @override
+  @override
   void initState() {
     super.initState();
     
-    // 🔥 SOLO CREAMOS MEDIA_KIT SI NO ES LINUX (En Linux usamos FVP)
+    // 🔥 CREAMOS EL REPRODUCTOR SIEMPRE (Para poder usarlo con VIP en Linux)
+    _player = createPremiumPlayer(logLevel: MPVLogLevel.warn);
+    _controller = createPremiumController(_player);
+
+    // Los listeners solo se activan si NO es Linux (porque en Linux solo usamos media_kit para VIP)
     if (!_linuxUsesFvp) {
-      _player = createPremiumPlayer(logLevel: MPVLogLevel.warn);
-      _controller = createPremiumController(_player);
-      
       _player.stream.error.listen(_onPlayerError);
       _player.stream.log.listen((l) {
         if (l.prefix == 'media_kit' && l.text.contains('_setProperty(osc')) return;
@@ -310,10 +312,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _altActive.dispose();
     _nextNumero.dispose();
     _positions.close();
+  
+    _player.dispose();
     
-    if (!_linuxUsesFvp) {
-      _player.dispose();
-    }
     super.dispose();
   }
 
@@ -359,22 +360,39 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  String _friendlyPlayerError(String raw) => AppError.from(raw).message;
+    String _friendlyPlayerError(String raw) => AppError.from(raw).message;
 
-  Future<({String url, Map<String, String>? headers, String? streamUrl, String host})> _getProxiedUrl(VideoServer server) async {
-    final direct = (url: server.url, headers: null as Map<String, String>?, streamUrl: null as String?, host: _mapServerNameToProxyHost(server.nombre));
-    if (!await MediaFlowService.isRunning() && mounted) {
-      _log.add('[WARN] Proxy no responde en :${MediaFlowService.port}, se reinicia');
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(AppError.engine.message)));
+        Future<({String url, Map<String, String>? headers, String? streamUrl, String host})> _getProxiedUrl(VideoServer server) async {
+    // 🔥 PARA VIP, USAMOS EL EXTRACTOR DE STREAMWISH COMO "TRUCO"
+    String host = _mapServerNameToProxyHost(server.nombre);
+    String urlToProxy = server.url;
+
+            if (server.nombre.toLowerCase() == 'vip') {
+      _log.add('[INFO] VIP en Linux: usando media_kit con URL directa y Referer');
+      return (
+        url: server.url,
+        headers: {'Referer': 'https://hentaila.com/'},
+        streamUrl: null,
+        host: 'direct',
+      );
     }
+    // Si es un M3U8 directo y no es VIP, nos saltamos el proxy
+    if (server.url.contains('.m3u8') && server.nombre.toLowerCase() != 'vip') {
+      _log.add('[INFO] URL directa M3U8 detectada, saltando proxy: ${server.url}');
+      return (url: server.url, headers: null, streamUrl: null, host: 'direct');
+    }
+
+    final direct = (
+      url: server.url,
+      headers: null as Map<String, String>?,
+      streamUrl: null as String?,
+      host: host,
+    );
+    
     if (!await MediaFlowService.ensureRunning()) throw AppError.engine;
 
-    final host = _mapServerNameToProxyHost(server.nombre);
-    final proxyUrl = MediaFlowService.buildUrl(host, server.url);
-    _log.add('[REQUEST] GET host=$host${host != server.nombre.trim().toLowerCase() ? ' (alias: ${server.nombre})' : ''}');
-    _log.add('  ${DebugLog.short(proxyUrl.replaceAll(MediaFlowService.apiPassword, '***'))}');
+    final proxyUrl = MediaFlowService.buildUrl(host, urlToProxy);
+    _log.add('[REQUEST] GET host=$host (puente VIP) -> ${DebugLog.short(proxyUrl.replaceAll(MediaFlowService.apiPassword, '***'))}');
 
     final dio = Dio(BaseOptions(
       connectTimeout: const Duration(seconds: 10),
@@ -389,27 +407,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (destUrl is String && destUrl.isNotEmpty) {
         _log.add('[SUCCESS] destination_url: ${DebugLog.short(destUrl)}');
         final map = data as Map;
-        _log.add('[INFO] campos del proxy: ${map.keys.join(', ')}');
         final headers = _extractHeaders(map['request_headers']);
-        if (headers != null) {
-          _log.add('[HEADERS] ${DebugLog.short(headers.entries.map((e) => '${e.key}: ${e.value}').join(' | '), 200)}');
-        }
-        return (url: destUrl, headers: headers, streamUrl: _absoluteProxyUrl(map['mediaflow_proxy_url']), host: host);
+        // 🔥 DEVOLVEMOS EL HEADER Referer DE HENTAILA PARA QUE EL CDN NO BLOQUEE
+        final finalHeaders = headers ?? {};
+        finalHeaders['Referer'] = 'https://hentaila.com/';
+        
+        return (url: destUrl, headers: finalHeaders, streamUrl: _absoluteProxyUrl(map['mediaflow_proxy_url']), host: host);
       }
-      _log.add('[ERROR] ${server.nombre}: sin destination_url (HTTP ${response.statusCode}) ${DebugLog.short(body, 200)}');
-    } on DioException catch (e) {
-      final body = e.response?.data?.toString() ?? '';
-      _log.add('[ERROR] ${server.nombre}: HTTP ${e.response?.statusCode ?? '-'} ${DebugLog.short(body.isNotEmpty ? body : (e.message ?? e.type.name), 200)}');
     } catch (e) {
-      _log.add('[ERROR] ${server.nombre}: ${DebugLog.short(e.toString(), 200)}');
+      _log.add('[ERROR] VIP (puente): ${DebugLog.short(e.toString(), 200)}');
     } finally {
       dio.close();
     }
-    _log.add('[WARN] Fallback a URL directa');
+    
+    _log.add('[WARN] Fallback a URL directa para VIP');
     return direct;
   }
-
-  String? _absoluteProxyUrl(Object? raw) {
+    String? _absoluteProxyUrl(Object? raw) {
     if (raw is! String || raw.isEmpty) return null;
     if (raw.startsWith('http')) return raw;
     return '${MediaFlowService.proxyUrl}${raw.startsWith('/') ? '' : '/'}$raw';
@@ -454,7 +468,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
       final viaProxy = playback.viaProxy;
       final finalUrl = playback.url;
       
-      final useAlt = _androidUsesExo || _linuxUsesFvp || (viaProxy && _mdkHosts.contains(video.host));
+
+      final isVip = video.url.contains('m3u8'); // 🔥 Detectamos VIP por la URL
+      final useAlt = _androidUsesExo || 
+                     (!isVip && _linuxUsesFvp) || 
+                     (viaProxy && _mdkHosts.contains(video.host));
           
       final unreached = _unreachedResume;
       if (unreached != null && unreached > _resume) _resume = unreached;
@@ -492,7 +510,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-    Future<void> _openWithAlt(String url, Map<String, String>? headers) async {
+      Future<void> _openWithAlt(String url, Map<String, String>? headers) async {
     final engine = _engine;
     if (!_linuxUsesFvp) {
       await _player.stop();
@@ -502,8 +520,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _altActive.value = true;
     const margin = Duration(seconds: 30);
     _guard = ResumeGuard(_resume > margin ? _resume - margin : Duration.zero);
+    
+    // 🔥 ABRIR EL VIDEO
     await engine.open(url, start: _resume, headers: headers);
-    _watchdog.begin(); // 🔥 RESTAURADO PARA iOS Y ANDROID
+    
+    // Solo activamos el Watchdog en iOS/Android (como acordamos)
+    if (!_linuxUsesFvp) {
+      _watchdog.begin();
+    }
   }
 
   Widget _videoArea() {
