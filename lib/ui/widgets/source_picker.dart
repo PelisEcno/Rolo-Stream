@@ -19,22 +19,31 @@ Future<void> showSourcePicker(BuildContext context) {
             child: Text('Fuente', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
           ),
           const Divider(height: 1),
-          for (final s in pluginRegistry.all)
-            ListTile(
-              leading: Icon(Icons.extension_rounded,
-                  color: s.id == pluginRegistry.active.id ? AppColors.primary : AppColors.textMuted),
-              title: Text(s.name,
-                  style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: s.id == pluginRegistry.active.id ? AppColors.primary : null)),
-              trailing: s.id == pluginRegistry.active.id
-                  ? const Icon(Icons.check_rounded, color: AppColors.primary)
-                  : null,
-              onTap: () {
-                pluginRegistry.select(s.id);
-                Navigator.pop(ctx);
-              },
+          // CAMBIO AQUÍ: ListView en lugar de Column
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: EdgeInsets.zero,
+              children: [
+                for (final s in pluginRegistry.all)
+                  ListTile(
+                    leading: Icon(Icons.extension_rounded,
+                        color: s.id == pluginRegistry.active.id ? AppColors.primary : AppColors.textMuted),
+                    title: Text(s.name,
+                        style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: s.id == pluginRegistry.active.id ? AppColors.primary : null)),
+                    trailing: s.id == pluginRegistry.active.id
+                        ? const Icon(Icons.check_rounded, color: AppColors.primary)
+                        : null,
+                    onTap: () {
+                      pluginRegistry.select(s.id);
+                      Navigator.pop(ctx);
+                    },
+                  ),
+              ],
             ),
+          ),
           const SizedBox(height: 8),
         ],
       ),
