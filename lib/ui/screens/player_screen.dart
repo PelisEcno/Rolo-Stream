@@ -425,23 +425,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return headers.isEmpty ? null : headers;
   }
 
-      Future<void> _select(int i) async {
+        Future<void> _select(int i) async {
     _errorTimer?.cancel();
     _errorShownAt = null;
     _watchdog.connecting();
     
-    // 🔥 MATAR EL MOTOR ACTUAL (FVP o media_kit)
+    // Detener reproductor anterior
     try {
-      _alt?.dispose();
-      _alt = null;
       await _player.stop();
+      _alt?.stop();
     } catch (_) {}
 
     setState(() {
       _selected = i;
       _opening = true;
       _playError = null;
-      _altActive.value = _linuxUsesFvp; // Forzar refresco de UI
     });
     
     try {
@@ -465,7 +463,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
       
       if (useAlt) {
         try {
-          // Aquí creamos el nuevo motor de FVP desde cero
           await _openWithAlt(finalUrl, viaProxy ? null : video.headers);
           return;
         } catch (e) {
@@ -476,11 +473,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         }
       }
       
-      // Si es media_kit, lo recreamos también
+      _alt?.stop();
       _altActive.value = false;
-      _player = createPremiumPlayer(logLevel: MPVLogLevel.warn);
-      _controller = createPremiumController(_player);
-      
       _guard = ResumeGuard(_resume);
       _media = Media(
         finalUrl,
@@ -498,15 +492,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  Future<void> _openWithAlt(String url, Map<String, String>? headers) async {
+    Future<void> _openWithAlt(String url, Map<String, String>? headers) async {
     final engine = _engine;
-    if (!_linuxUsesFvp) await _player.stop();
+    if (!_linuxUsesFvp) {
+      await _player.stop();
+    }
     _altUrl = url;
     _altHeaders = headers;
     _altActive.value = true;
     const margin = Duration(seconds: 30);
     _guard = ResumeGuard(_resume > margin ? _resume - margin : Duration.zero);
     await engine.open(url, start: _resume, headers: headers);
+    _watchdog.begin(); // 🔥 RESTAURADO PARA iOS Y ANDROID
   }
 
   Widget _videoArea() {
