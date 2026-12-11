@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "374185157823-r531euqlq0cb2uqvj943uugldvn9j84k.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.jcstudiodev.rolostream",
+            "certificate_hash": "a2f12f95aae78e2bc6af8a28d09cb5a5c8f23436"
+          }
+        },
+        {
           "client_id": "374185157823-u0jal4g51hg6qljtk85rokslukbbik7b.apps.googleusercontent.com",
           "client_type": 3
         }
