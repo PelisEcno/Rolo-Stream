@@ -1174,6 +1174,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.4.4"
+  veranime_plugin:
+    dependency: "direct main"
+    description:
+      path: "."
+      ref: main
+      resolved-ref: b8bde0f85d677166f466840a167a4fa480864c1a
+      url: "https://github.com/Apisandservers/rolostream-plugin-veranime"
+    source: git
+    version: "1.0.0"
   video_player:
     dependency: transitive
     description:

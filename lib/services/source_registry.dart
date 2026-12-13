@@ -8,6 +8,7 @@ import 'package:rolostream_core/rolostream_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tioanime_plugin/tioanime_source.dart';
 import 'package:hentaila_plugin/hentaila_source.dart';
+import 'package:veranime_plugin/veranime_source.dart';
 
 /// Registro único de fuentes. La primera es la que se activa por defecto.
 /// Para agregar una fuente nueva basta con añadirla a esta lista.
@@ -19,7 +20,8 @@ final PluginRegistry pluginRegistry = PluginRegistry([
   PelisPlusHDSource(),
   AnimedLatinoSource(),
   TioAnimeSource(),
-  HentailaSource(), 
+  HentailaSource(),
+  VeranimeSource(),
 ]);
 
 const _prefKey = 'active_source';
