@@ -1179,7 +1179,7 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: b8bde0f85d677166f466840a167a4fa480864c1a
+      resolved-ref: b175ee4aba020a8b5c7cbeaa16e61b2da34c4a75
       url: "https://github.com/Apisandservers/rolostream-plugin-veranime"
     source: git
     version: "1.0.0"
