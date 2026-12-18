@@ -45,8 +45,11 @@ workflows:
           echo "Creando la estructura correcta del .xcframework..."
           mkdir -p ios/MediaFlowProxyLight/MediaFlowProxyLight.xcframework
           
-          # Movemos el CONTENIDO de la carpeta extraída (no la carpeta en sí)
-          mv tmp_extract/MediaFlowProxyLight.xcframework/* ios/MediaFlowProxyLight/MediaFlowProxyLight.xcframework/
+          # Movemos el CONTENIDO de la carpeta extraída (no la carpeta en sí).
+          # El zip del artifact de GitHub Actions no trae la carpeta raíz: Info.plist va suelto.
+          SRC=tmp_extract/MediaFlowProxyLight.xcframework
+          [ -d "$SRC" ] || SRC=tmp_extract
+          mv "$SRC"/* ios/MediaFlowProxyLight/MediaFlowProxyLight.xcframework/
           
           # Verificamos que quedó bien armado
           if [ -f "ios/MediaFlowProxyLight/MediaFlowProxyLight.xcframework/Info.plist" ] && [ -d "ios/MediaFlowProxyLight/MediaFlowProxyLight.xcframework/ios-arm64" ]; then
