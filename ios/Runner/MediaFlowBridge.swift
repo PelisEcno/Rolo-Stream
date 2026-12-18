@@ -10,6 +10,34 @@ class MediaFlowBridge {
     private var serverPtr: UnsafeMutableRawPointer?
     private let channelName = "com.rolostream/mediaflow"
 
+    /// Arrancar espera a que el puerto quede abierto: hacerlo en el hilo principal congela la UI
+    /// (sobre todo al volver de segundo plano, cuando Dart pide reiniciar). Cola serie para que
+    /// start/stop nunca se crucen.
+    private let queue = DispatchQueue(label: "com.rolostream.mediaflow")
+
+    func startAsync(_ done: @escaping () -> Void) {
+        queue.async {
+            self.start()
+            DispatchQueue.main.async(execute: done)
+        }
+    }
+
+    func restartAsync(_ done: @escaping () -> Void) {
+        queue.async {
+            self.stop()
+            Thread.sleep(forTimeInterval: 0.4) // que el sistema libere el puerto
+            self.start()
+            DispatchQueue.main.async(execute: done)
+        }
+    }
+
+    func stopAsync(_ done: @escaping () -> Void) {
+        queue.async {
+            self.stop()
+            DispatchQueue.main.async(execute: done)
+        }
+    }
+
     private init() {}
 
     /// Registra el MethodChannel para que Dart pueda controlar el proxy
@@ -24,17 +52,14 @@ class MediaFlowBridge {
 
             switch call.method {
             case "startProxy":
-                self.start()
                 // Devolvemos el puerto en el que escucha (8888)
-                result(8888)
+                self.startAsync { result(8888) }
 
             case "restartProxy":
-                self.restart()
-                result(8888)
+                self.restartAsync { result(8888) }
 
             case "stopProxy":
-                self.stop()
-                result(nil)
+                self.stopAsync { result(nil) }
 
             case "proxyStatus":
                 guard let ptr = self.serverPtr else {
@@ -125,16 +150,6 @@ class MediaFlowBridge {
         } else {
             NSLog("[MediaFlow] ❌ Error arrancando server: \(status.rawValue)")
             mediaflow_server_destroy(serverPtr)
-        }
-    }
-
-    /// Reinicia el proxy aunque `mediaflow_server_is_running` diga que sigue activo: al suspender
-    /// la app iOS se lleva el socket, pero ese flag sigue en `true`.
-    func restart() {
-        stop()
-        // Se da un momento al sistema para liberar el puerto.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-            self?.start()
         }
     }
 

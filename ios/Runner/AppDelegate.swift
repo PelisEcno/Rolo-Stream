@@ -8,8 +8,8 @@ import Flutter
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
         // 1. Arrancar el proxy al iniciar la app
-        MediaFlowBridge.shared.start()
-        
+        MediaFlowBridge.shared.startAsync {}
+
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
     }
     
@@ -30,17 +30,14 @@ import Flutter
             
             switch call.method {
             case "startProxy":
-                MediaFlowBridge.shared.start()
-                // Devolvemos el puerto (8888) para que Dart sepa dónde conectar
-                result(8888)
-                
+                // Arranca fuera del hilo principal; responde con el puerto cuando ya escucha.
+                MediaFlowBridge.shared.startAsync { result(8888) }
+
             case "restartProxy":
-                MediaFlowBridge.shared.restart()
-                result(8888)
+                MediaFlowBridge.shared.restartAsync { result(8888) }
 
             case "stopProxy":
-                MediaFlowBridge.shared.stop()
-                result(nil)
+                MediaFlowBridge.shared.stopAsync { result(nil) }
                 
             case "proxyStatus":
                 // Nota: Asumimos que MediaFlowBridge tiene un método isRunning()

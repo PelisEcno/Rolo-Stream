@@ -56,7 +56,8 @@ const _mdkHosts = {'zilla', 'byse'};
 bool get _androidUsesExo => defaultTargetPlatform == TargetPlatform.android;
 bool get _linuxUsesFvp => defaultTargetPlatform == TargetPlatform.linux;
 
-class _PlayerScreenState extends State<PlayerScreen> {
+class _PlayerScreenState extends State<PlayerScreen>
+    with WidgetsBindingObserver {
   late final SourcePlugin _source =
       pluginRegistry.byId(widget.sourceId ?? '') ?? pluginRegistry.active;
   // `warn` deja pasar los avisos de FFmpeg/mpv (hls, tcp, http…) a la consola de depuración.
@@ -186,6 +187,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (!_linuxUsesFvp) {
       _player.stream.error.listen(_onPlayerError);
       _player.stream.log.listen((l) {
@@ -339,8 +341,39 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
   }
 
+  /// Estaba reproduciendo al pasar a segundo plano: al volver se reabre.
+  bool _reopenOnForeground = false;
+
+  /// iOS suspende la app en segundo plano: las conexiones con el proxy mueren y el proxy mismo
+  /// suele quedar inservible. Si el reproductor sigue "reproduciendo" con sockets muertos, al
+  /// volver el watchdog dispara reaperturas en cadena contra un proxy que se está reiniciando y
+  /// la app queda congelada. Se detiene al salir y se vuelve a abrir el servidor al regresar.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (defaultTargetPlatform != TargetPlatform.iOS || _servers.isEmpty) return;
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
+      if (_reopenOnForeground || !(_isPlaying || _opening)) return;
+      _reopenOnForeground = true;
+      _saveProgress();
+      if (_guard.done && _currentPosition > Duration.zero) _resume = _currentPosition;
+      _watchdog.stop();
+      _errorTimer?.cancel();
+      if (_altActive.value) {
+        _engine.stop();
+      } else {
+        _player.stop();
+      }
+      _log.add('[INFO] App en segundo plano: video detenido en ${_resume.inSeconds}s');
+    } else if (state == AppLifecycleState.resumed && _reopenOnForeground) {
+      _reopenOnForeground = false;
+      _log.add('[INFO] De vuelta: se reabre el servidor en ${_resume.inSeconds}s');
+      _select(_selected);
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _progressTimer?.cancel();
     _saveProgress();
     _errorTimer?.cancel();
