@@ -12,6 +12,7 @@ import '../../services/app_error.dart';
 import '../../services/exo_engine.dart';
 import '../../services/mdk_engine.dart';
 import '../../services/mediaflow_service.dart';
+import '../../services/server_ranking.dart';
 import '../../services/source_registry.dart';
 import '../../services/watch_progress_service.dart';
 import '../theme/app_theme.dart';
@@ -307,6 +308,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       imagen: widget.imagen,
       position: position,
       duration: _currentDuration,
+      server: _servers.isEmpty ? '' : _servers[_selected].nombre,
+      serverHost: _servers.isEmpty ? '' : _proxyHostFor(_servers[_selected]),
     );
   }
 
@@ -358,7 +361,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _error = null;
     });
     try {
-      final servers = await _source.getServers(widget.slug, widget.numero);
+      final preferred = WatchProgressService.instance
+          .preferredServer(_source.id, widget.slug, widget.numero);
+      final servers = rankServers(
+        await _source.getServers(widget.slug, widget.numero),
+        hostOf: _proxyHostFor,
+        playable: (s) =>
+            _proxyExtractors.contains(_proxyHostFor(s)) ||
+            MediaFlowService.isDirectMediaUrl(s.url),
+        preferredName: preferred?.name,
+        preferredHost: preferred?.host,
+      );
       if (!mounted) return;
       setState(() => _servers = servers);
       if (servers.isNotEmpty) await _select(0);

@@ -14,6 +14,10 @@ class WatchProgress {
   final Duration duration;
   final DateTime updatedAt;
 
+  /// Servidor con el que se estaba viendo (nombre tal cual lo da la fuente) y su extractor.
+  final String server;
+  final String serverHost;
+
   const WatchProgress({
     required this.sourceId,
     required this.slug,
@@ -23,6 +27,8 @@ class WatchProgress {
     required this.position,
     required this.duration,
     required this.updatedAt,
+    this.server = '',
+    this.serverHost = '',
   });
 
   /// Fracción vista, de 0.0 a 1.0.
@@ -39,6 +45,8 @@ class WatchProgress {
         'position': position.inMilliseconds,
         'duration': duration.inMilliseconds,
         'updatedAt': updatedAt.toUtc().toIso8601String(),
+        if (server.isNotEmpty) 'server': server,
+        if (serverHost.isNotEmpty) 'serverHost': serverHost,
       };
 
   factory WatchProgress.fromJson(Map<String, dynamic> j) => WatchProgress(
@@ -50,6 +58,8 @@ class WatchProgress {
         position: Duration(milliseconds: j['position'] is int ? j['position'] as int : 0),
         duration: Duration(milliseconds: j['duration'] is int ? j['duration'] as int : 0),
         updatedAt: DateTime.tryParse('${j['updatedAt']}') ?? DateTime.fromMillisecondsSinceEpoch(0),
+        server: '${j['server'] ?? ''}',
+        serverHost: '${j['serverHost'] ?? ''}',
       );
 }
 
@@ -154,6 +164,19 @@ class WatchProgressService extends ChangeNotifier {
   Duration? resumePoint(String sourceId, String slug, int numero) =>
       _entries[_entryKey(sourceId, slug, numero)]?.position;
 
+  /// Servidor que conviene probar primero: el de este episodio o, si no hay, el último que se usó
+  /// en la serie (al pasar al siguiente episodio se sigue con el mismo).
+  ({String name, String host})? preferredServer(String sourceId, String slug, int numero) {
+    final own = _entries[_entryKey(sourceId, slug, numero)];
+    if (own != null && own.server.isNotEmpty) return (name: own.server, host: own.serverHost);
+    WatchProgress? latest;
+    for (final p in _entries.values) {
+      if (p.sourceId != sourceId || p.slug != slug || p.server.isEmpty) continue;
+      if (latest == null || p.updatedAt.isAfter(latest.updatedAt)) latest = p;
+    }
+    return latest == null ? null : (name: latest.server, host: latest.serverHost);
+  }
+
   /// Registra la posición actual. Un episodio terminado se quita de "Seguir viendo".
   Future<void> save({
     required String sourceId,
@@ -163,6 +186,8 @@ class WatchProgressService extends ChangeNotifier {
     required String imagen,
     required Duration position,
     required Duration duration,
+    String server = '',
+    String serverHost = '',
     DateTime? now,
   }) async {
     if (_profileId == null || duration <= Duration.zero) return;
@@ -189,6 +214,8 @@ class WatchProgressService extends ChangeNotifier {
       position: position,
       duration: duration,
       updatedAt: now ?? DateTime.now(),
+      server: server,
+      serverHost: serverHost,
     );
     _trim();
     notifyListeners();
