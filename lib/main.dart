@@ -14,19 +14,15 @@ import 'ui/theme/app_theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Inicializar media_kit
-  MediaKit.ensureInitialized();
-
+  if (defaultTargetPlatform != TargetPlatform.linux) {
+    MediaKit.ensureInitialized();
+  }
   await HttpClientService.instance.init();
   await MediaFlowService.start();
   await initSourceRegistry();
   await FavoritesService.instance.load();
   await IPTVService.instance.load();
   await AuthService.instance.init();
-  
-  // 🔥 ENTORNO PARA FORZAR RENDERIZADO POR SOFTWARE EN LINUX
-  // Esto evita el crash de "Lost connection" al crear la superficie de video
   runApp(const RoloStreamApp());
 }
 

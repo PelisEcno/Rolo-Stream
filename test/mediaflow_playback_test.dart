@@ -57,4 +57,20 @@ void main() {
     expect(p.viaProxy, isFalse);
     expect(p.url, direct);
   });
+
+  test('un video directo (VIP de HentaiLA) se reconoce y va por el proxy HLS con su Referer', () {
+    const vip = 'https://cdn.dotanborito.net/m3u8/0123456789abcdef0123456789abcdef';
+    expect(MediaFlowService.isDirectMediaUrl(vip), isTrue);
+    expect(MediaFlowService.isDirectMediaUrl('https://voe.sx/e/abc'), isFalse);
+    final url = Uri.parse(
+        MediaFlowService.buildDirectUrl(vip, headers: {'Referer': 'https://hentaila.com/'}));
+    expect(url.path, '/proxy/hls/manifest.m3u8');
+    expect(url.queryParameters['d'], vip);
+    expect(url.queryParameters['h_referer'], 'https://hentaila.com/');
+  });
+
+  test('un mp4 directo va por /proxy/stream', () {
+    final url = Uri.parse(MediaFlowService.buildDirectUrl('https://cdn.example/v.mp4?t=1'));
+    expect(url.path, '/proxy/stream');
+  });
 }

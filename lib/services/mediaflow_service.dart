@@ -228,6 +228,29 @@ class MediaFlowService {
     }
   }
 
+  /// URL del proxy para un video que ya es directo (m3u8 o mp4), sin extractor.
+  /// El proxy pone [headers] (`h_*`) en el manifiesto y en cada segmento, así funciona igual
+  /// con ExoPlayer, fvp (que no acepta headers) y media_kit.
+  static String buildDirectUrl(String mediaUrl, {Map<String, String>? headers}) {
+    final hls = isHlsUrl(mediaUrl);
+    return Uri.parse(proxyUrl).replace(
+      path: hls ? '/proxy/hls/manifest.m3u8' : '/proxy/stream',
+      queryParameters: {
+        'd': mediaUrl,
+        'api_password': apiPassword,
+        for (final e in (headers ?? const <String, String>{}).entries)
+          'h_${e.key.toLowerCase()}': e.value,
+      },
+    ).toString();
+  }
+
+  /// La URL del servidor ya es el video (no una página de embed).
+  static bool isDirectMediaUrl(String url) =>
+      isHlsUrl(url) || RegExp(r'\.mp4(\?|$)', caseSensitive: false).hasMatch(url);
+
+  static bool isHlsUrl(String url) =>
+      RegExp(r'\.m3u8(\?|$)|/m3u8/', caseSensitive: false).hasMatch(url);
+
   /// URL del extractor para [host] y el embed [embedUrl], con `api_password`.
   /// `d` se codifica porque la URL del embed trae sus propios `?` y `&`.
   static String buildUrl(String host, String embedUrl) {
