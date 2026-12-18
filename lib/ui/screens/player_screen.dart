@@ -505,7 +505,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     // La fuente ya dio el video (p. ej. VIP de HentaiLA): no hay nada que extraer, solo
     // pasarlo por el proxy para que lleve el Referer en cada segmento.
-    if (MediaFlowService.isDirectMediaUrl(server.url)) {
+    // Zilla también usa `/m3u8/` en sus embeds, pero necesita su extractor.
+    if (!_proxyExtractors.contains(host) && MediaFlowService.isDirectMediaUrl(server.url)) {
       final referer = _directReferers[_source.id] ?? '${Uri.parse(server.url).origin}/';
       final headers = {'Referer': referer, 'Origin': referer.replaceFirst(RegExp(r'/$'), '')};
       final streamUrl = MediaFlowService.buildDirectUrl(server.url, headers: headers);
