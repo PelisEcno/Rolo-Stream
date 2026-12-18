@@ -17,6 +17,9 @@ class ProxyManager(private val context: Context) {
 
     private var process: Process? = null
 
+    /// MainActivity y el canal `startProxy` lo llaman casi a la vez: sin el lock, el segundo
+    /// arranca otro proceso que falla con AddrInUse y pisa `process`.
+    @Synchronized
     fun start() {
         if (process?.isAlive == true) {
             Log.d(TAG, "Proxy ya estaba corriendo")
@@ -35,6 +38,8 @@ class ProxyManager(private val context: Context) {
                 showToast("Motor de video no encontrado")
                 return
             }
+
+            killStaleProxies()
 
             val pb = ProcessBuilder(binaryPath)
             pb.environment().apply {
@@ -63,6 +68,30 @@ class ProxyManager(private val context: Context) {
         }
     }
 
+    /// Un proxy lanzado por una instancia anterior de la app (o por la versión antes de
+    /// actualizar) queda huérfano y sigue ocupando el puerto: el nuevo falla con AddrInUse y la
+    /// app acaba hablando con el binario viejo hasta reiniciar el teléfono. Son de nuestro UID,
+    /// así que se pueden matar.
+    private fun killStaleProxies() {
+        val myUid = android.os.Process.myUid()
+        var killed = 0
+        File("/proc").listFiles()?.forEach { dir ->
+            val pid = dir.name.toIntOrNull() ?: return@forEach
+            try {
+                if (android.system.Os.stat(dir.path).st_uid != myUid) return@forEach
+                val cmd = File(dir, "cmdline").readText()
+                if (cmd.contains("libmediaflow-proxy.so")) {
+                    android.os.Process.killProcess(pid)
+                    killed++
+                    Log.d(TAG, "Proxy huérfano detenido (pid $pid)")
+                }
+            } catch (_: Exception) {
+                // El proceso terminó o no es legible: no es nuestro.
+            }
+        }
+        if (killed > 0) Thread.sleep(400) // que el sistema libere el puerto
+    }
+
     /// start() corre en un hilo de fondo: un Toast desde ahí lanza una excepción que cierra la app.
     private fun showToast(message: String) {
         Handler(Looper.getMainLooper()).post {
@@ -77,6 +106,7 @@ class ProxyManager(private val context: Context) {
         start()
     }
 
+    @Synchronized
     fun stop() {
         try {
             process?.destroy()
