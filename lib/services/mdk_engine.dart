@@ -41,44 +41,17 @@ class MdkEngine implements VideoEngine {
         onLog?.call('[WARN] fvp: decodificador de video ${e.detail} falló (${e.error})');
         return;
       }
-      // Primero llega el nombre del decodificador y, con el primer fotograma, `size`.
-      if (e.detail == 'size') _videoFrames = true;
       onLog?.call('[INFO] fvp: decodifica con ${e.detail}');
     });
   }
 
   static List<String> get _defaultDecoders => switch (defaultTargetPlatform) {
-        TargetPlatform.iOS || TargetPlatform.macOS => const ['VT', 'dav1d', 'FFmpeg'],
-        TargetPlatform.android => const ['AMediaCodec', 'dav1d', 'FFmpeg'],
+        // dav1d solo decodifica AV1: si VideoToolbox no abre un H.264, el siguiente tiene que ser
+        // FFmpeg (si no, mdk "abre" con dav1d y no sale nada). dav1d queda para AV1 sin hardware.
+        TargetPlatform.iOS || TargetPlatform.macOS => const ['VT', 'FFmpeg', 'dav1d'],
+        TargetPlatform.android => const ['AMediaCodec', 'FFmpeg', 'dav1d'],
         _ => const ['dav1d', 'FFmpeg'],
       };
-
-  /// Ya salió al menos un fotograma de video del medio actual.
-  bool _videoFrames = false;
-
-  /// El medio actual se reabrió con decodificación por software.
-  bool _software = false;
-  String? _url;
-  Timer? _frameCheck;
-
-  /// En iOS, VideoToolbox a veces no saca imagen con HLS en TS (Filemoon/Byse): suena pero la
-  /// pantalla queda negra. Si en [_frameTimeout] no hubo fotogramas, se reabre en el mismo punto
-  /// con FFmpeg por software.
-  static const _frameTimeout = Duration(seconds: 8);
-
-  void _armFrameCheck() {
-    _frameCheck?.cancel();
-    if (_software || defaultTargetPlatform != TargetPlatform.iOS) return;
-    _frameCheck = Timer(_frameTimeout, () {
-      final url = _url;
-      if (_disposed || _videoFrames || !playing.value || url == null) return;
-      onLog?.call('[WARN] fvp: sin imagen tras ${_frameTimeout.inSeconds}s con VideoToolbox; '
-          'se reabre con decodificación por software');
-      _software = true;
-      _player.setDecoders(mdk.MediaType.video, const ['FFmpeg']);
-      unawaited(open(url, start: position));
-    });
-  }
 
   final void Function(String)? onLog;
   final _player = mdk.Player();
@@ -177,14 +150,6 @@ class MdkEngine implements VideoEngine {
   /// Abre [url] en [start], sin pasar por el principio del video.
   @override
   Future<void> open(String url, {Duration start = Duration.zero, Map<String, String>? headers}) async {
-    if (url != _url && _software) {
-      // Otro video: se vuelve a probar con el decodificador por hardware.
-      _software = false;
-      _player.setDecoders(mdk.MediaType.video, _defaultDecoders);
-    }
-    _url = url;
-    _videoFrames = false;
-    _frameCheck?.cancel();
     _completed = false;
     _activeQuality = null;
     _duration = Duration.zero;
@@ -204,13 +169,11 @@ class MdkEngine implements VideoEngine {
     }
     _player.playbackRate = speed.value;
     _player.state = mdk.PlaybackState.playing;
-    _armFrameCheck();
   }
 
   @override
   void stop() {
     _ticker?.cancel();
-    _frameCheck?.cancel();
     _player.state = mdk.PlaybackState.stopped;
   }
 
@@ -252,7 +215,6 @@ class MdkEngine implements VideoEngine {
   void dispose() {
     _disposed = true;
     _ticker?.cancel();
-    _frameCheck?.cancel();
     _player.dispose();
     _positions.close();
     _bufferingEvents.close();

@@ -751,10 +751,14 @@ class _PlayerScreenState extends State<PlayerScreen>
     // el mismo video (watchdog, volver de segundo plano) sigue usando el que hay.
     final old = _alt;
     if (old != null && !_androidUsesExo && _altUrl != null && _altUrl != url) {
+      // El viejo se destruye ANTES de crear el nuevo: con dos sesiones de VideoToolbox vivas la
+      // segunda no abre ("failed to setup video decoder"). Mientras, la vista muestra media_kit
+      // (vacío) para no pintar una textura ya liberada.
       _alt = null;
+      _altActive.value = false;
       old.stop();
-      if (mounted) setState(() {}); // la vista pasa a la superficie del motor nuevo
-      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+      await WidgetsBinding.instance.endOfFrame;
+      old.dispose();
       _log.add('[INFO] fvp: motor nuevo para este servidor');
     }
     final engine = _engine;
