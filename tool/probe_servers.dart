@@ -13,6 +13,7 @@ import 'package:pelisplushd_plugin/pelisplushd_source.dart';
 import 'package:rolostream_core/rolostream_core.dart';
 import 'package:tioanime_plugin/tioanime_source.dart';
 import 'package:veranime_plugin/veranime_source.dart';
+import 'package:veranime_ninja_plugin/veranime_ninja_source.dart';
 
 late String proxy;
 const pass = 'changeme';
@@ -181,7 +182,7 @@ Future<void> main(List<String> args) async {
   final sources = <SourcePlugin>[
     LatanimeSource(), AnimeAV1Source(), JKAnimeSource(), CuevanaSource(),
     PelisPlusHDSource(), AnimedLatinoSource(), TioAnimeSource(), HentailaSource(),
-    VeranimeSource(),
+    VeranimeSource(), VeranimeNinjaSource(),
   ];
   for (final s in sources) {
     if (only != null && s.id != only) continue;
