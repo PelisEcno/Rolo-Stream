@@ -23,7 +23,7 @@ const extractors = {
   'city', 'filelions', 'filemoon', 'f16px', 'gupload', 'uqload', 'mixdrop', 'streamtape',
   'streamwish', 'supervideo', 'turbovidplay', 'vixcloud', 'okru', 'maxstream', 'lulustream',
   'vidmoly', 'vidoza', 'fastream', 'voe', 'streamhg', 'vidfast', 'byse', 'mp4upload',
-  'upnshare', 'hexload', 'savefiles', 'zilla', 'yourupload', 'doodstream',
+  'upnshare', 'hexload', 'savefiles', 'zilla', 'yourupload', 'doodstream', 'vidhigh',
 };
 const domainHosts = {
   'dood': 'doodstream', 'ds2play': 'doodstream', 'dsvplay': 'doodstream',
@@ -33,6 +33,8 @@ const domainHosts = {
   'streamtape': 'streamtape', 'mp4upload': 'mp4upload', 'yourupload': 'yourupload',
   'zilla': 'zilla', 'uqload': 'uqload', 'vidmoly': 'vidmoly', 'upns': 'upnshare',
   'hexload': 'hexload', 'savefiles': 'savefiles', 'byse': 'byse',
+  'lplaygo': 'lulustream', 'luplaylu': 'lulustream', 'vibuxer': 'streamwish',
+  'vidhigh': 'vidhigh', 'morencius': 'vidhigh',
 };
 String byName(String n) {
   final name = n.replaceFirst(RegExp(r'\s*\([^)]*\)\s*$'), '').trim().toLowerCase();

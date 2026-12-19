@@ -4,7 +4,7 @@ import 'package:rolostream_core/rolostream_core.dart';
 /// `tool/probe_servers.dart`. Lo que no aparece va detrás, y lo que no tiene extractor, al final.
 const serverPriority = [
   'voe', 'byse', 'filemoon', 'mp4upload', 'yourupload', 'streamtape', 'mixdrop',
-  'savefiles', 'doodstream', 'lulustream', 'okru', 'zilla', 'streamwish',
+  'savefiles', 'doodstream', 'lulustream', 'okru', 'zilla', 'streamwish', 'vidhigh',
   'filelions', 'uqload', 'vidmoly', 'vidoza', 'streamhg', 'upnshare',
 ];
 

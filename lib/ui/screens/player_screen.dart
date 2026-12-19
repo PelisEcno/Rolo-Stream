@@ -518,7 +518,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     'city', 'filelions', 'filemoon', 'f16px', 'gupload', 'uqload', 'mixdrop', 'streamtape',
     'streamwish', 'supervideo', 'turbovidplay', 'vixcloud', 'okru', 'maxstream', 'lulustream',
     'vidmoly', 'vidoza', 'fastream', 'voe', 'streamhg', 'vidfast', 'byse', 'mp4upload',
-    'upnshare', 'hexload', 'savefiles', 'zilla', 'yourupload', 'doodstream',
+    'upnshare', 'hexload', 'savefiles', 'zilla', 'yourupload', 'doodstream', 'vidhigh',
   };
 
   /// Fragmento del dominio del embed → extractor. Para fuentes que no ponen el nombre del
@@ -534,6 +534,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     'zilla': 'zilla', 'uqload': 'uqload', 'vidmoly': 'vidmoly', 'upns': 'upnshare',
     'hexload': 'hexload', 'savefiles': 'savefiles', 'byse': 'byse', 'vidoza': 'vidoza',
     'streamhg': 'streamhg', 'supervideo': 'supervideo', 'fastream': 'fastream',
+    'lplaygo': 'lulustream', 'luplaylu': 'lulustream', 'vibuxer': 'streamwish',
+    'vidhigh': 'vidhigh', 'morencius': 'vidhigh',
   };
 
   /// Extractor del proxy para [server]: por su nombre y, si no lo reconoce, por el dominio.
