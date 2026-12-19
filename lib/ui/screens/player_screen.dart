@@ -53,6 +53,10 @@ class PlayerScreen extends StatefulWidget {
 /// `fvp`, igual que en Linux (ver `_select`).
 const _mdkHosts = {'zilla', 'byse'};
 
+/// En iOS van por `media_kit` aunque sean HLS: con `fvp` Filemoon se queda cargando para siempre
+/// (suena, pero no carga la imagen ni la duración) y con `media_kit` anda bien.
+const _mediaKitHostsIOS = {'filemoon'};
+
 /// En Android todo se reproduce con ExoPlayer (Media3): `media_kit` falla en demasiados dispositivos.
 bool get _androidUsesExo => defaultTargetPlatform == TargetPlatform.android;
 bool get _linuxUsesFvp => defaultTargetPlatform == TargetPlatform.linux;
@@ -689,9 +693,12 @@ class _PlayerScreenState extends State<PlayerScreen>
             '[WARN] el proxy no devolvió mediaflow_proxy_url; se abre directo (puede dar 403)');
       }
 
+      final iosMediaKit = defaultTargetPlatform == TargetPlatform.iOS &&
+          _mediaKitHostsIOS.contains(video.host);
       final useAlt = _androidUsesExo ||
           _linuxUsesFvp ||
           (viaProxy &&
+              !iosMediaKit &&
               (_mdkHosts.contains(video.host) ||
                   finalUrl.contains('/proxy/hls/') ||
                   defaultTargetPlatform == TargetPlatform.iOS));

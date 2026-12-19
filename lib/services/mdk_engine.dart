@@ -14,6 +14,14 @@ class MdkEngine implements VideoEngine {
   MdkEngine({this.onLog}) {
     loadAppBrightness();
     _player.setDecoders(mdk.MediaType.video, _defaultDecoders);
+    // Avisos y errores internos de mdk/FFmpeg a la consola de depuración: sin esto, cuando un
+    // stream se queda cargando no hay ninguna pista de por qué.
+    mdk.setLogHandler((level, msg) {
+      if (level != mdk.LogLevel.error && level != mdk.LogLevel.warning) return;
+      final text = msg.trim();
+      if (text.isEmpty) return;
+      onLog?.call('[WARN] mdk: ${text.length > 220 ? '${text.substring(0, 220)}…' : text}');
+    });
     // Sin timeout, una lectura sobre una conexión muerta (al volver de segundo plano en iOS el
     // socket con el proxy queda colgado) no termina nunca, y `state = stopped`/`media = …`, que
     // son llamadas síncronas en el hilo de Dart, esperan por ella: la app entera se congela.
