@@ -17,9 +17,13 @@ void main() {
   bool playable(VideoServer s) => host(s) != 'mega';
   List<String> names(List<VideoServer> l) => [for (final s in l) s.nombre];
 
-  test('ordena por confiabilidad y deja al final lo que no se puede extraer', () {
+  test('ordena por confiabilidad y quita lo que no se puede reproducir', () {
     expect(names(rankServers(servers, hostOf: host, playable: playable)),
-        ['Voe (Sub)', 'Voe (Latino)', 'Mp4upload', 'UPNShare', 'Mega']);
+        ['Voe (Sub)', 'Voe (Latino)', 'Mp4upload', 'UPNShare']);
+  });
+
+  test('si nada se puede reproducir, se muestran todos', () {
+    expect(names(rankServers(servers.take(1).toList(), hostOf: host, playable: playable)), ['Mega']);
   });
 
   test('el servidor que se estaba usando va primero', () {
