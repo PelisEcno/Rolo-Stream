@@ -48,8 +48,9 @@ class PlayerScreen extends StatefulWidget {
 }
 
 /// Servidores con los que FFmpeg, dentro de `media_kit`, se queda clavado al saltar a un segmento sin
-/// cargar: en iOS usan el motor de `fvp`. Lo mismo pasa con cualquier HLS al reanudar a mitad del
-/// video (p. ej. Voe), así que en iOS todo HLS vía proxy va por `fvp` (ver `_select`).
+/// cargar: en iOS usan el motor de `fvp`. En iOS `media_kit` tampoco logra arrancar a mitad del
+/// video (ni HLS como Voe ni mp4 como Mp4upload), así que ahí todo lo que pasa por el proxy va por
+/// `fvp`, igual que en Linux (ver `_select`).
 const _mdkHosts = {'zilla', 'byse'};
 
 /// En Android todo se reproduce con ExoPlayer (Media3): `media_kit` falla en demasiados dispositivos.
@@ -691,7 +692,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       final useAlt = _androidUsesExo ||
           _linuxUsesFvp ||
           (viaProxy &&
-              (_mdkHosts.contains(video.host) || finalUrl.contains('/proxy/hls/')));
+              (_mdkHosts.contains(video.host) ||
+                  finalUrl.contains('/proxy/hls/') ||
+                  defaultTargetPlatform == TargetPlatform.iOS));
       _log.add(
           '[PLAY] ${useAlt ? _engine.name : 'media_kit'} open${viaProxy ? ' (vía proxy)' : ''}: '
           '${DebugLog.short(finalUrl.replaceAll(MediaFlowService.apiPassword, '***'))}');
