@@ -347,7 +347,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// iOS suspende la app en segundo plano: las conexiones con el proxy mueren y el proxy mismo
   /// suele quedar inservible. Si el reproductor sigue "reproduciendo" con sockets muertos, al
   /// volver el watchdog dispara reaperturas en cadena contra un proxy que se está reiniciando y
-  /// la app queda congelada. Se detiene al salir y se vuelve a abrir el servidor al regresar.
+  /// la app queda congelada. Se detiene al salir y, al regresar, se reabre la misma URL (sin volver
+  /// a pasar por el extractor) donde iba.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (defaultTargetPlatform != TargetPlatform.iOS || _servers.isEmpty) return;
@@ -366,8 +367,36 @@ class _PlayerScreenState extends State<PlayerScreen>
       _log.add('[INFO] App en segundo plano: video detenido en ${_resume.inSeconds}s');
     } else if (state == AppLifecycleState.resumed && _reopenOnForeground) {
       _reopenOnForeground = false;
-      _log.add('[INFO] De vuelta: se reabre el servidor en ${_resume.inSeconds}s');
-      _select(_selected);
+      _log.add('[INFO] De vuelta: se reabre en ${_resume.inSeconds}s');
+      _reopenSameStream();
+    }
+  }
+
+  Future<void> _reopenSameStream() async {
+    // El proxy suele morir con la suspensión; las URLs del proxy no guardan estado, así que la
+    // misma sirve con el proxy nuevo.
+    if (!await MediaFlowService.ensureRunning()) {
+      if (mounted) setState(() => _playError = AppError.engine.message);
+      return;
+    }
+    if (!mounted) return;
+    try {
+      if (_altActive.value && _altUrl != null) {
+        await _openWithAlt(_altUrl!, _altHeaders);
+        return;
+      }
+      final old = _media;
+      if (old == null) return;
+      _guard = ResumeGuard(_resume);
+      _media = Media(old.uri,
+          httpHeaders: old.httpHeaders,
+          start: _resume > Duration.zero ? _resume : null);
+      _watchdog.begin();
+      await _player.open(_media!);
+    } catch (e) {
+      _log.add('[PLAYER] ${DebugLog.short(e.toString(), 300)}');
+      _watchdog.stop();
+      if (mounted) setState(() => _playError = e.toString());
     }
   }
 
