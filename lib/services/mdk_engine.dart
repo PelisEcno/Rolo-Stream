@@ -19,6 +19,15 @@ class MdkEngine implements VideoEngine {
       _ => const ['dav1d', 'FFmpeg'],
     };
     _player.setDecoders(mdk.MediaType.video, decoders);
+    // Sin timeout, una lectura sobre una conexión muerta (al volver de segundo plano en iOS el
+    // socket con el proxy queda colgado) no termina nunca, y `state = stopped`/`media = …`, que
+    // son llamadas síncronas en el hilo de Dart, esperan por ella: la app entera se congela.
+    _player.setProperty('avio.rw_timeout', '10000000'); // µs
+    _player.setProperty('avio.timeout', '10000000'); // µs, sockets HTTP
+    _player.setProperty('avio.reconnect', '1');
+    _player.setProperty('avio.reconnect_streamed', '1');
+    _player.setProperty('avio.reconnect_on_network_error', '1');
+    _player.setProperty('avio.reconnect_delay_max', '4');
     _player.onStateChanged.listen((e) {
       playing.value = e.newValue == mdk.PlaybackState.playing;
     });
