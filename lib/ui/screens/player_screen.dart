@@ -746,6 +746,17 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _openWithAlt(String url, Map<String, String>? headers) async {
+    // Un reproductor de fvp reutilizado para otro video sigue sonando pero ya no muestra imagen
+    // (se queda "cargando" y termina en error): cada servidor nuevo usa un motor nuevo. Reabrir
+    // el mismo video (watchdog, volver de segundo plano) sigue usando el que hay.
+    final old = _alt;
+    if (old != null && !_androidUsesExo && _altUrl != null && _altUrl != url) {
+      _alt = null;
+      old.stop();
+      if (mounted) setState(() {}); // la vista pasa a la superficie del motor nuevo
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+      _log.add('[INFO] fvp: motor nuevo para este servidor');
+    }
     final engine = _engine;
     if (!_linuxUsesFvp) {
       await _player.stop();
@@ -772,6 +783,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ? ValueListenableBuilder<int?>(
                     valueListenable: _nextNumero,
                     builder: (context, next, _) => EngineVideoView(
+                      key: ObjectKey(_engine),
                       model: _engine,
                       surface: _engine.surface(),
                       phase: _watchdog.phase,
