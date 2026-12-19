@@ -84,8 +84,11 @@ class _PlayerScreenState extends State<PlayerScreen>
         ? _engine.playing.value && !_engine.completed
         : _player.state.playing && !_player.state.completed,
     reopen: (at) async {
+      // Reabre dentro de la misma sesión: si mientras tanto empezó otra, no hace nada.
+      final gen = _gen;
+      if (_stale(gen) || _stream == null) return;
       if (_guard.shouldFallBackToStart()) {
-        await _openFromStart();
+        await _openFromStart(gen);
         return;
       }
       if (_altActive.value) {
@@ -98,10 +101,12 @@ class _PlayerScreenState extends State<PlayerScreen>
         await _engine.open(_altUrl!, start: target, headers: _altHeaders);
         return;
       }
+      final media = _media;
+      if (media == null) return;
       // Si aún no se llegó al punto guardado, `at` es anterior a él.
       final target = at > _resume ? at : _resume;
       _log.add('[WARN] El video no avanza: se reabre en ${target.inSeconds}s');
-      await reopenAt(_player, _media!, target);
+      await reopenAt(_player, media, target);
     },
     onGiveUp: () {
       if (!mounted) return;
@@ -234,7 +239,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _findNextEpisode();
   }
 
-  Future<void> _openFromStart() async {
+  Future<void> _openFromStart(int gen) async {
     final saved = _resume;
     _log.add(
         '[WARN] No arrancó en ${saved.inSeconds}s: se abre desde el inicio');
@@ -249,12 +254,14 @@ class _PlayerScreenState extends State<PlayerScreen>
                 'Este servidor no pudo retomar donde ibas: empieza desde el inicio. '
                 'Con otro servidor puedes retomarlo.')));
     }
+    if (_stale(gen)) return;
     if (_altActive.value) {
       _watchdog.resetPosition();
       await _engine.open(_altUrl!, headers: _altHeaders);
       return;
     }
-    final old = _media!;
+    final old = _media;
+    if (old == null) return;
     _media = Media(old.uri, httpHeaders: old.httpHeaders);
     await _player.open(_media!);
   }
@@ -326,6 +333,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _onPlayerError(String e) {
     if (e.isEmpty) return;
     _log.add('[PLAYER] ${DebugLog.short(e, 300)}');
+    // `media_kit` detenido mientras se usa el otro motor: su error no es del video en curso.
+    if (_altActive.value) return;
     final posAtError = _player.state.position;
     _errorTimer?.cancel();
     _errorTimer = Timer(const Duration(seconds: 2), () {
@@ -346,62 +355,64 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
   }
 
-  /// Estaba reproduciendo al pasar a segundo plano: al volver se reabre.
-  bool _reopenOnForeground = false;
+  /// Había un video abriéndose o reproduciéndose al pasar a segundo plano: al volver se retoma.
+  bool _resumeOnForeground = false;
 
   /// iOS suspende la app en segundo plano: las conexiones con el proxy mueren y el proxy mismo
-  /// suele quedar inservible. Si el reproductor sigue "reproduciendo" con sockets muertos, al
-  /// volver el watchdog dispara reaperturas en cadena contra un proxy que se está reiniciando y
-  /// la app queda congelada. Se detiene al salir y, al regresar, se reabre la misma URL (sin volver
-  /// a pasar por el extractor) donde iba.
+  /// suele quedar inservible. Al salir se cierra la sesión (lo que estuviera esperando se abandona y
+  /// los dos motores se detienen) y al volver se abre una nueva:
+  /// - si el stream ya estaba resuelto, se reabre la misma URL donde iba (sin el extractor);
+  /// - si se salió mientras se resolvía, ese pedido murió con la sesión y se vuelve a pedir.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (defaultTargetPlatform != TargetPlatform.iOS || _servers.isEmpty) return;
     if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
-      if (_reopenOnForeground || !(_isPlaying || _opening)) return;
-      _reopenOnForeground = true;
+      if (_resumeOnForeground) return;
+      final active = _isPlaying ||
+          _opening ||
+          _watchdog.phase.value == PlaybackPhase.connecting ||
+          _watchdog.phase.value == PlaybackPhase.retrying;
+      if (!active) return;
+      _resumeOnForeground = true;
       _saveProgress();
       if (_guard.done && _currentPosition > Duration.zero) _resume = _currentPosition;
-      _watchdog.stop();
-      _errorTimer?.cancel();
-      if (_altActive.value) {
-        _engine.stop();
-      } else {
-        _player.stop();
-      }
+      _gen++;
+      _haltAll();
       _log.add('[INFO] App en segundo plano: video detenido en ${_resume.inSeconds}s');
-    } else if (state == AppLifecycleState.resumed && _reopenOnForeground) {
-      _reopenOnForeground = false;
+    } else if (state == AppLifecycleState.resumed && _resumeOnForeground) {
+      _resumeOnForeground = false;
+      final ref = _stream;
+      if (ref == null || ref.server != _selected) {
+        _log.add('[INFO] De vuelta: el servidor no había terminado de cargar, se pide de nuevo');
+        _select(_selected);
+        return;
+      }
       _log.add('[INFO] De vuelta: se reabre en ${_resume.inSeconds}s');
-      _reopenSameStream();
+      _reopenStream();
     }
   }
 
-  Future<void> _reopenSameStream() async {
-    // El proxy suele morir con la suspensión; las URLs del proxy no guardan estado, así que la
-    // misma sirve con el proxy nuevo.
-    if (!await MediaFlowService.ensureRunning()) {
-      if (mounted) setState(() => _playError = AppError.engine.message);
-      return;
-    }
-    if (!mounted) return;
+  Future<void> _reopenStream() async {
+    final gen = ++_gen;
+    _haltAll();
+    _errorShownAt = null;
+    setState(() {
+      _opening = true;
+      _playError = null;
+    });
+    _watchdog.connecting();
     try {
-      if (_altActive.value && _altUrl != null) {
-        await _openWithAlt(_altUrl!, _altHeaders);
-        return;
-      }
-      final old = _media;
-      if (old == null) return;
-      _guard = ResumeGuard(_resume);
-      _media = Media(old.uri,
-          httpHeaders: old.httpHeaders,
-          start: _resume > Duration.zero ? _resume : null);
-      _watchdog.begin();
-      await _player.open(_media!);
+      // El proxy suele morir con la suspensión; sus URLs no guardan estado, así que la misma
+      // sirve con el proxy nuevo.
+      if (!await MediaFlowService.ensureRunning()) throw AppError.engine;
+      await _openStream(gen);
     } catch (e) {
+      if (_stale(gen)) return;
       _log.add('[PLAYER] ${DebugLog.short(e.toString(), 300)}');
       _watchdog.stop();
-      if (mounted) setState(() => _playError = e.toString());
+      setState(() => _playError = e is AppError ? e.message : e.toString());
+    } finally {
+      if (!_stale(gen)) setState(() => _opening = false);
     }
   }
 
@@ -670,8 +681,35 @@ class _PlayerScreenState extends State<PlayerScreen>
     return headers.isEmpty ? null : headers;
   }
 
-  Future<void> _select(int i) async {
+  // ───────────────────────── Sesión de reproducción ─────────────────────────
+  //
+  // Hay varios caminos que abren video: elegir servidor, el watchdog, volver de segundo plano y
+  // "empezar desde el inicio". Todos esperan cosas (extractor, proxy, `prepare`) y antes ninguno
+  // sabía si otro ya lo había reemplazado: una apertura vieja terminaba después que la nueva y
+  // quedaban dos motores sonando (audio doble de fondo) o se pedía el link otra vez.
+  //
+  // Cada apertura toma un número de sesión ([_gen]); quien empieza una nueva lo sube y detiene
+  // todo ([_haltAll]). Después de cada `await` se comprueba que la sesión siga vigente; si no, se
+  // abandona sin tocar los motores.
+
+  int _gen = 0;
+
+  bool _stale(int gen) => gen != _gen || !mounted;
+
+  /// Stream ya resuelto del servidor [_StreamRef.server]: reabrirlo no necesita el extractor.
+  _StreamRef? _stream;
+
+  /// Detiene los dos motores y el watchdog. Se llama al empezar cualquier apertura nueva.
+  void _haltAll() {
+    _watchdog.stop();
     _errorTimer?.cancel();
+    _alt?.stop();
+    if (!_linuxUsesFvp) unawaited(_player.stop());
+  }
+
+  Future<void> _select(int i) async {
+    final gen = ++_gen;
+    _haltAll();
     _errorShownAt = null;
     _watchdog.connecting();
     setState(() {
@@ -681,7 +719,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
     try {
       final video = await _getProxiedUrl(_servers[i]);
-      if (!mounted || _selected != i) return;
+      if (_stale(gen)) return;
 
       final playback = MediaFlowService.playbackUrl(
         host: video.host,
@@ -704,50 +742,68 @@ class _PlayerScreenState extends State<PlayerScreen>
               (_mdkHosts.contains(video.host) ||
                   finalUrl.contains('/proxy/hls/') ||
                   defaultTargetPlatform == TargetPlatform.iOS));
-      _log.add(
-          '[PLAY] ${useAlt ? _engine.name : 'media_kit'} open${viaProxy ? ' (vía proxy)' : ''}: '
-          '${DebugLog.short(finalUrl.replaceAll(MediaFlowService.apiPassword, '***'))}');
+      _stream = _StreamRef(
+        server: i,
+        url: finalUrl,
+        headers: viaProxy ? null : video.headers,
+        useAlt: useAlt,
+      );
       final unreached = _unreachedResume;
       if (unreached != null && unreached > _resume) _resume = unreached;
       _unreachedResume = null;
-      if (_resume > Duration.zero) {
-        _log.add('[INFO] Reanudando en ${_resume.inSeconds}s');
-      }
-      _durationLogged = false;
-      if (useAlt) {
-        try {
-          await _openWithAlt(finalUrl, viaProxy ? null : video.headers);
-          return;
-        } catch (e) {
-          if (_linuxUsesFvp) {
-            rethrow;
-          }
-          // Si el motor no está disponible, `media_kit` al menos reproduce desde donde pueda.
-          _log.add(
-              '[WARN] ${_engine.name} no disponible (${DebugLog.short(e.toString(), 200)}): '
-              'se usa media_kit');
-        }
-      }
-      _alt?.stop();
-      _altActive.value = false;
-      _guard = ResumeGuard(_resume);
-      _media = Media(
-        finalUrl,
-        httpHeaders: viaProxy ? null : video.headers,
-        start: _resume > Duration.zero ? _resume : null,
-      );
-      _watchdog.begin();
-      await _player.open(_media!);
+      await _openStream(gen);
     } catch (e) {
+      if (_stale(gen)) return;
       _log.add('[PLAYER] ${DebugLog.short(e.toString(), 300)}');
       _watchdog.stop();
-      if (mounted && _selected == i) setState(() => _playError = e.toString());
+      setState(() => _playError = e.toString());
     } finally {
-      if (mounted && _selected == i) setState(() => _opening = false);
+      if (!_stale(gen)) setState(() => _opening = false);
     }
   }
 
-  Future<void> _openWithAlt(String url, Map<String, String>? headers) async {
+  /// Abre [_stream] en [_resume] con su motor. Sin extractor: sirve para reabrir.
+  Future<void> _openStream(int gen) async {
+    final ref = _stream;
+    if (ref == null || _stale(gen)) return;
+    _log.add(
+        '[PLAY] ${ref.useAlt ? _engine.name : 'media_kit'} open: '
+        '${DebugLog.short(ref.url.replaceAll(MediaFlowService.apiPassword, '***'))}');
+    if (_resume > Duration.zero) {
+      _log.add('[INFO] Reanudando en ${_resume.inSeconds}s');
+    }
+    _durationLogged = false;
+    if (ref.useAlt) {
+      try {
+        await _openWithAlt(gen, ref.url, ref.headers);
+        return;
+      } catch (e) {
+        if (_linuxUsesFvp || _stale(gen)) rethrow;
+        // Si el motor no está disponible, `media_kit` al menos reproduce desde donde pueda.
+        _log.add(
+            '[WARN] ${_engine.name} no disponible (${DebugLog.short(e.toString(), 200)}): '
+            'se usa media_kit');
+        _stream = ref.copyWith(useAlt: false);
+      }
+    }
+    await _openMediaKit(gen, ref.url, ref.headers);
+  }
+
+  Future<void> _openMediaKit(int gen, String url, Map<String, String>? headers) async {
+    if (_stale(gen)) return;
+    _alt?.stop();
+    _altActive.value = false;
+    _guard = ResumeGuard(_resume);
+    _media = Media(
+      url,
+      httpHeaders: headers,
+      start: _resume > Duration.zero ? _resume : null,
+    );
+    _watchdog.begin();
+    await _player.open(_media!);
+  }
+
+  Future<void> _openWithAlt(int gen, String url, Map<String, String>? headers) async {
     // Un reproductor de fvp reutilizado para otro video sigue sonando pero ya no muestra imagen
     // (se queda "cargando" y termina en error): cada servidor nuevo usa un motor nuevo. Reabrir
     // el mismo video (watchdog, volver de segundo plano) sigue usando el que hay.
@@ -762,10 +818,12 @@ class _PlayerScreenState extends State<PlayerScreen>
       await WidgetsBinding.instance.endOfFrame;
       old.dispose();
       _log.add('[INFO] fvp: motor nuevo para este servidor');
+      if (_stale(gen)) return;
     }
     final engine = _engine;
     if (!_linuxUsesFvp) {
       await _player.stop();
+      if (_stale(gen)) return;
     }
     _altUrl = url;
     _altHeaders = headers;
@@ -774,7 +832,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     const margin = Duration(seconds: 30);
     _guard = ResumeGuard(_resume > margin ? _resume - margin : Duration.zero);
     await engine.open(url, start: _resume, headers: headers);
-    _watchdog.begin();
+    // `prepare` puede tardar más que el primer plazo del watchdog: se arma al terminar.
+    if (!_stale(gen)) _watchdog.begin();
   }
 
   Widget _videoArea() {
@@ -1019,4 +1078,25 @@ class _PlayerScreenState extends State<PlayerScreen>
       ),
     );
   }
+}
+
+/// Stream ya resuelto de un servidor: lo que hace falta para reabrirlo sin el extractor.
+class _StreamRef {
+  const _StreamRef({
+    required this.server,
+    required this.url,
+    required this.headers,
+    required this.useAlt,
+  });
+
+  /// Índice en la lista de servidores.
+  final int server;
+  final String url;
+  final Map<String, String>? headers;
+
+  /// Se abre con ExoPlayer/fvp en vez de `media_kit`.
+  final bool useAlt;
+
+  _StreamRef copyWith({bool? useAlt}) =>
+      _StreamRef(server: server, url: url, headers: headers, useAlt: useAlt ?? this.useAlt);
 }

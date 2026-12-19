@@ -147,9 +147,14 @@ class MdkEngine implements VideoEngine {
     _activeQuality ??= videos.isEmpty ? null : 0;
   }
 
+  /// Sube con cada `open` y cada `stop`: una apertura que sigue esperando a `prepare` cuando ya se
+  /// pidió otra cosa no debe poner el reproductor en `playing` (eso era el audio doble de fondo).
+  int _seq = 0;
+
   /// Abre [url] en [start], sin pasar por el principio del video.
   @override
   Future<void> open(String url, {Duration start = Duration.zero, Map<String, String>? headers}) async {
+    final seq = ++_seq;
     _completed = false;
     _activeQuality = null;
     _duration = Duration.zero;
@@ -164,15 +169,17 @@ class MdkEngine implements VideoEngine {
       final result = await _player
           .prepare(position: start.inMilliseconds)
           .timeout(const Duration(seconds: 20), onTimeout: () => -1);
-      if (_disposed) return;
+      if (_disposed || seq != _seq) return;
       if (result < 0) onLog?.call('[WARN] fvp: no se pudo preparar en ${start.inSeconds}s ($result)');
     }
+    if (_disposed || seq != _seq) return;
     _player.playbackRate = speed.value;
     _player.state = mdk.PlaybackState.playing;
   }
 
   @override
   void stop() {
+    _seq++;
     _ticker?.cancel();
     _player.state = mdk.PlaybackState.stopped;
   }

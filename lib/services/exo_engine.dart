@@ -131,6 +131,7 @@ class ExoEngine implements VideoEngine {
 
   @override
   Future<void> open(String url, {Duration start = Duration.zero, Map<String, String>? headers}) async {
+    final seq = ++_seq;
     _completed = false;
     _position = start;
     _duration = Duration.zero;
@@ -141,6 +142,8 @@ class ExoEngine implements VideoEngine {
     _setBuffering(true);
     await _call('speed', {'value': speed.value});
     await _call('volume', {'value': _volume});
+    // Un `stop` u otro `open` llegó mientras tanto: esta apertura ya no vale.
+    if (seq != _seq) return;
     await _call('open', {
       'url': url,
       'headers': headers ?? const <String, String>{},
@@ -149,8 +152,12 @@ class ExoEngine implements VideoEngine {
     });
   }
 
+  /// Sube con cada `open` y cada `stop` (ver `open`).
+  int _seq = 0;
+
   @override
   void stop() {
+    _seq++;
     playing.value = false;
     _call('stop');
   }
