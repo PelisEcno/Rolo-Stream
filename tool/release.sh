@@ -45,5 +45,12 @@ ASSETS=("$APK")
 gh release create "v$VERSION" "${ASSETS[@]}" --repo "$REPO" \
   --title "RoloStream $VERSION" --notes-file "$NOTES" --target "$(git rev-parse HEAD)"
 
-python3 tool/publish_changelog.py "$VERSION" "${FLAGS[@]}"
+SA=${FIREBASE_SA:-$HOME/.config/rolostream/firebase-sa.json}
+if [ -f "$SA" ]; then
+  python3 tool/publish_changelog.py "$VERSION" "${FLAGS[@]}"
+else
+  # La app muestra igual la descripción del release; se puede subir después con
+  # python3 tool/publish_changelog.py $VERSION
+  echo "AVISO: sin cuenta de servicio ($SA) no se subió el changelog a Firestore." >&2
+fi
 echo "Listo: https://github.com/$REPO/releases/tag/v$VERSION"
