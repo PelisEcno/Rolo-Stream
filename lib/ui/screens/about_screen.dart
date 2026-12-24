@@ -3,7 +3,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import '../widgets/anime_card.dart';
 
-const appVersion = '0.1.0';
+/// Debe coincidir con `version:` de pubspec.yaml (lo comprueba test/update_service_test.dart).
+const appVersion = '1.1.0';
 const developerName = 'Jimmy';
 const studioName = 'JC Studio Dev';
 const githubUser = 'PelisEcno';

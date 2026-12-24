@@ -1,7 +1,7 @@
 name: rolostream
 description: RoloStream - Reproductor de anime multiplataforma
 publish_to: 'none'
-version: 0.1.0+1
+version: 1.1.0+4100
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -95,6 +95,8 @@ dependencies:
   google_sign_in: ^7.2.0
   # Versión exacta: el motor se usa en producción y su pod nativo no fija versión por sí solo.
   fvp: 0.39.1
+  package_info_plus: ^10.2.2
+  open_filex: ^5.0.0
 
 dev_dependencies:
   flutter_test:

@@ -46,3 +46,8 @@ app.*.map.json
 
 ios/MediaFlowProxyLight/*.xcframework
 /mediaflow-proxy-light/
+# Firma de releases y credenciales de publicación (nunca al repo)
+/android/key.properties
+*.jks
+*.keystore
+firebase-sa*.json

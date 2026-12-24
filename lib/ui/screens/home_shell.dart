@@ -9,6 +9,7 @@ import 'favorites_screen.dart';
 import 'home_screen.dart';
 
 import 'settings_screen.dart';
+import '../widgets/update_dialog.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
@@ -19,6 +20,15 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Al entrar se busca una versión nueva en GitHub (como mucho cada 6 h).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) checkForUpdates(context);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -1,3 +1,4 @@
+import '../widgets/update_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:rolostream_core/rolostream_core.dart';
 import '../../services/auth_service.dart';
@@ -105,6 +106,15 @@ class SettingsScreen extends StatelessWidget {
             builder: (context, snap) => _tile(Icons.extension_outlined, 'Fuente',
                 subtitle: snap.data!.name, onTap: () => showSourcePicker(context)),
           ),
+          const Divider(height: 1),
+          _tile(Icons.system_update_rounded, 'Buscar actualizaciones',
+              subtitle: 'Versión $appVersion',
+              onTap: () => checkForUpdates(context, force: true)),
+          const Divider(height: 1),
+          _tile(Icons.new_releases_outlined, 'Novedades',
+              subtitle: 'Qué cambió en cada versión',
+              onTap: () => Navigator.push(
+                  context, MaterialPageRoute(builder: (_) => const ChangelogScreen()))),
           const Divider(height: 1),
           _tile(Icons.info_outline_rounded, 'Acerca de',
               subtitle: 'Versión $appVersion · Colabora en GitHub',
